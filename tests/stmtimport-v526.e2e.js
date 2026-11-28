@@ -130,7 +130,7 @@ const GRID_FT = () => [HDR, [SER('2026-10-05'), '가온아파트 1-101', '우수
       const D = hjStmtParse([{ name: '세금계산서', grid: d }], '세금계산서.xlsx');
       return { A: { to: A.to, date: A.date, stated: A.stated, sum: A.sum, warn: A.warn, lines: A.lines.map(l => [l.d, l.loc, l.work, l.amt]) },
         B: { to: B.to, date: B.date, stated: B.stated, sum: B.sum, sheets: B.sheets, vat: B.vatHint, lines: B.lines.map(l => [l.d, l.loc, l.work, l.amt]) }, N: N.lines.length,
-        C: { to: C.to, date: C.date, stated: C.stated, vat: C.vatHint, lines: C.lines.map(l => [l.d, l.loc, l.work, l.amt]) }, D: { date: D.date, vat: D.vatHint, warn: D.warn.length, lines: D.lines.map(l => [l.d, l.loc, l.work, l.amt]) } };
+        C: { doc: C.doc, to: C.to, date: C.date, stated: C.stated, vat: C.vatHint, lines: C.lines.map(l => [l.d, l.loc, l.work, l.amt]) }, D: { date: D.date, vat: D.vatHint, warn: D.warn.length, lines: D.lines.map(l => [l.d, l.loc, l.work, l.amt]) } };
     }, { a: GRID_A(), b1: GRID_B1(), b4: GRID_B4(), c: GRID_C(), d: GRID_D() });
     assert.deepEqual(r.A.lines, [
       ['2026-09-09', '구름말 평화아파트 101동 1309호', '수도관 누수', 1000000],
@@ -151,7 +151,8 @@ const GRID_FT = () => [HDR, [SER('2026-10-05'), '가온아파트 1-101', '우수
     assert.equal(r.N, 0, 'PARSE no header → no lines');
     assert.equal(r.B.vat, 'included');
     assert.deepEqual(r.C.lines, [['2026-10-02', '시험동 시험아파트 108동 2003호', '화장실 도막 작업', 100000], ['2026-10-02', '시험동 시험아파트 108동 2003호', '환기구 코어 작업', 200000]], 'PARSE 공사내역서 ' + JSON.stringify(r.C));
-    assert(r.C.to === '' && r.C.date === '2026-10-21' && r.C.stated === 300000 && r.C.vat === 'included', 'PARSE 공사내역서 head ' + JSON.stringify(r.C));
+    // v632 공사내역서는 문서 '공사내역서' · 수신이 '귀하'뿐이면 받는 분 = 현장명(고객마다 따로 — stmt-gongsa-v632.unit)
+    assert(r.C.doc === '공사내역서' && r.C.to === '시험동 시험아파트 108동 2003호' && r.C.date === '2026-10-21' && r.C.stated === 300000 && r.C.vat === 'included', 'PARSE 공사내역서 head ' + JSON.stringify(r.C));
     assert.deepEqual(r.D.lines, [['2026-09-01', '시험마을 812동 1203호', '시험마을 812동 1203호', 500000], ['2026-09-01', '이음동 별빛아파트 3동 506호 생활관', '이음동 별빛아파트 3동 506호 생활관', 300000]], 'PARSE 세금계산서 ' + JSON.stringify(r.D));
     assert(r.D.date === '2026-09-01' && r.D.vat === 'separate' && r.D.warn === 1, 'PARSE 세금계산서 → 공급가 모드 ' + JSON.stringify(r.D));
   });

@@ -39,7 +39,8 @@ function grab(name) {
 }
 const NAMES = ['num', 'ymOf', 'won2num', 'hjIsNegativeAmount', 'hjNum', 'hjStmtCell', 'hjStmtKey', 'hjStmtMd', 'hjStmtSrcOf', 'hjStmtLineAmt', 'hjStmtLineOrig',
   'hjStmtLineOdd', 'hjStmtQuoteById', 'hjStmtLineEditPlan', 'hjStmtLineEditWrite', 'hjStmtPrices', 'quoteSupplyForTotal', 'quoteCalc', 'hjStmtGross', 'hjStmtReprice',
-  'hjStmtQuoteEdited', 'hjStmtBuildQuote', 'hjStmtFixResolve', 'hjStmtFixApply', 'hjStmtFixPreview'];
+  'hjStmtQuoteEdited', 'hjStmtBuildQuote', 'hjStmtFixResolve', 'hjStmtFixApply', 'hjStmtFixPreview',
+  'hjStmtQuoteTitle', 'hjStmtSpecBase', 'hjStmtItemSpec'];   // v632 견적 제목·품목 규격 도우미
 const CONST = (html.match(/const HJ_STMT_FIX_MAX=\d+,HJ_STMT_FIX_SAME='[^']+';/) || [])[0];
 assert.ok(CONST, 'HJ_STMT_FIX 상수');
 const TODAY = '2026-11-27';
