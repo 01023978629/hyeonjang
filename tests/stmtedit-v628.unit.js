@@ -49,7 +49,8 @@ function grab(name) {
 const NAMES = ['num', 'ymOf', 'won2num', 'hjIsNegativeAmount', 'hjNum', 'hjStmtCell', 'hjStmtKey', 'hjStmtMd', 'hjStmtSrcOf', 'hjStmtLineId', 'hjStmtLineKey',
   'hjStmtLineAmt', 'hjStmtLineOrig', 'hjStmtLineOdd', 'hjStmtLineDay', 'hjStmtQuoteMonths', 'hjStmtShiftMonthDay', 'hjStmtLineDaySuggest', 'hjStmtQuoteById',
   'hjStmtLineEditPlan', 'hjStmtPrices', 'quoteSupplyForTotal', 'quoteCalc', 'hjStmtGross', 'hjStmtReprice', 'hjStmtQuoteEdited', 'hjStmtClassify',
-  'hjStmtBuildQuote', 'hjStmtLedger', 'hjStmtPhotoCount', 'hjAddDays', 'hjYmd', 'pad2', 'hjStmtRevBlock'];
+  'hjStmtBuildQuote', 'hjStmtLedger', 'hjStmtPhotoCount', 'hjAddDays', 'hjYmd', 'pad2', 'hjStmtRevBlock',
+  'hjStmtQuoteTitle', 'hjStmtSpecBase', 'hjStmtItemSpec'];   // v632 견적 제목·품목 규격 도우미
 const TODAY = '2026-11-27';
 const ctx = vm.createContext({ state: {}, __tabStale: false, localDate: () => TODAY, uid: (() => { let n = 0; return () => 'q' + (++n); })(), hjQuoteNextNo: () => '제1',
   PHOTOS: new Map(), hjStmtPhotoIndex() { return this.PHOTOS; } });

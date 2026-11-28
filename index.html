@@ -2693,6 +2693,7 @@ function applyData(data,opts){
   // 계속 잡혔다(deleteQuote·saveQuoteEdit 는 같은 경우 이 파일을 지운다, estimateDerivedQuotesConsistent 와 같은 기준).
   {const liveQ=new Set((state.quotes||[]).filter(q=>q&&q.project).map(q=>'quote_'+q.id));
    if(state.files.some(f=>f&&f._fromQuote&&!liveQ.has(f.id)))state.files=state.files.filter(f=>!(f&&f._fromQuote&&!liveQ.has(f.id)));}
+  try{ hjStmtDocRelabel(); }catch(e){}   // v632 이미 넣은 공사내역서 견적의 문서·받는 분·제목(이름표만 — 가상 견적 파일 이름이 새 제목으로 나게 동기화 전에)
   state.quotes.forEach(q=>{ if(q&&q.project){ try{syncQuoteToProject(q);}catch(e){} } });
   try{ fixXlsxEstVat(); }catch(e){}
   return restored;
@@ -4070,7 +4071,7 @@ function openBrowserGuide(){
    화면에 '2026-07-30' 을 띄우고 있었다. 번호가 틀리면 "지금 몇 번이세요?"
    로 시작하는 원격 확인이 통째로 무너진다(틀린 답을 믿고 엉뚱한 데를 판다).
    tests/version-sync.check.js 가 두 값을 대조해 어긋나면 실패시킨다. */
-const APP_BUILD='hyeonjang-v631-stmtapply';
+const APP_BUILD='hyeonjang-v632-gongsastmt';
 const APP_VER_SHORT=APP_BUILD.replace(/^hyeonjang-/,'');
 
 /* 폰이 지금 무엇을 들고 있는지 세 군데를 따로 본다 — 셋이 갈릴 수 있고,
@@ -41943,6 +41944,65 @@ function hjStmtMatch(loc){
    · 소계 줄은 건너뛴다. 합계·총계·총액·계·청구금액 줄은 내역서 합계(stated, 마지막 것)로 두고 계속 읽는다(구역별 합계 + 총계 양식).
      이름 없이 금액만 있는 줄이 지금까지 합(또는 이 구역 합)과 같으면 합계·소계로 본다. 공급가액·부가세 줄은 건너뛴다. '비고'에서 멈춘다.
    · 시트가 여럿이면 다른 시트와 같은 줄은 한 번만 센다(개별 시트 + 통합본 — 이름이 '전체'여도). 다른 시트 줄을 모두 담은 시트가 있으면 그 시트가 먼저다. */
+/* ═══════════ v632 📑 공사내역서(대표가 고객에게 직접 내는 내역서)도 작업내역서만큼 알아보기 ═══════════
+   대표 요청(11/28~29) "공사 내역서를 반영에 더 잘 인식 되게해줘". 공사내역서 = 제목 '공 사 내 역 서', 위에 수신('귀하' — 이름 없음)·현장명('단지 동 호')·
+   공사일자(줄 모두 같은 날)·작성일자, 표 '순번 | 공정 | 항목 | 규격/비고 | 단위 | 수량 | 단가 | 금액(=수량×단가)', 끝에 '합 계 (금액 합계)', 오른쪽에 공급자 칸.
+   v631 까지 줄·합계·공사일자·현장명은 맞게 읽었지만 문서가 늘 '작업내역서', 받는 분이 비어(📑 장부·카톡봇 수금이 '거래처 미기재') 들어갔다.
+   · 문서(r.doc): 시트 맨 위 제목이 '공사 내역서'/'작업 내역서'면 그것, 제목이 없으면 파일 이름에 '공사내역서'가 있을 때 '공사내역서', 아니면 예전처럼 '작업내역서'.
+     📑 확인 창·stmt_apply 계획·견적 stmt.doc·견적 제목(가상 견적 파일 이름 '[견적서] 공사내역서 …')이 이 값을 쓴다.
+   · 받는 분(r.to): 수신·받는 분 칸이 먼저(끝의 '귀하'·'귀중'·'님 귀하'는 뗌). 공사내역서인데 비었으면(수신 '귀하' — 고객에게 직접 냄) 현장명('○○마을 101동 1203호' 꼴),
+     그것도 없으면 파일 이름의 현장 부분. 고객마다 따로 돈을 내므로 고정 이름('고객(직접)')으로 묶지 않는다 — 📑 장부의 거래처별 남은 돈·📋 미수 안내 글·
+     카톡봇 '수금'의 거래처별 남은 돈이 모두 받는 분(stmt.to)으로 묶는데, 고정 이름이면 다른 고객들의 내역서가 한 묶음·한 안내 글이 된다.
+   · 머리글 위 칸: 이름표 뒤 칸이 비어 있으면 그 줄의 다음 이름표나 공급자 칸(공급자·사업자번호·주소·TEL …)을 값으로 읽지 않는다(수신이 비면 받는 분이 '공급자: …'가 됐다).
+   · 공사내역서에 위치 칸도 현장명도 없으면 줄 위치 = 파일 이름의 현장 부분(예전엔 항목 글자가 위치가 돼 줄마다 다른 '새 현장'). 그것도 없으면 빈 위치(경고 — 사람이 고른다).
+   · 표: 항목이 빈 줄은 공정을 작업명으로 · '품명' 머리글도 작업명. 공정·규격/비고·수량·단위·단가는 줄의 note — 📑 확인 창과 견적 품목 규격에만 보인다.
+     저장 줄 모양 {d,loc,work,amt}·같은 줄 알아보기(hjStmtLineId)는 그대로 — 이미 넣은 공사내역서를 다시 넣어도 두 번 잡히지 않는다(공정을 작업명 앞에 붙이지 않는 까닭).
+   · 금액이 수량×단가와 1원 넘게 다른 줄은 경고(엑셀 수식 값이 비어 0원으로 읽힌 파일 등) — 경고가 있으면 stmt_apply 는 저절로 넣지 않는다.
+   · 부가세 줄: '공급가액 · 부가세 · 합계' 꼴에서 합계 = 줄 합 + 부가세 줄이고 부가세 줄이 줄 합의 10%(반올림)와 같으면 공급가(부가세 따로) 양식(예전엔 '합계가 다르다'
+     경고에 기본값은 포함 — 그대로 반영하면 매출이 10% 적었다). 공급가 양식 경고는 그대로(돈 기본값이 바뀌므로 대표가 확인).
+   · 이미 넣은 공사내역서(원본 이름 '공사내역서…' · doc 가 예전 기본값)는 불러올 때 한 번 doc·빈 받는 분·손대지 않은 제목만 고친다(hjStmtDocRelabel — 금액·줄은 그대로).
+   작업내역서(협력사) 결과는 그대로다(실자료 3장 회귀 — 읽은 결과에 r.doc='작업내역서' 칸만 더해짐). */
+const HJ_STMT_HONOR_RE=/\s*(?:님\s*)?(?:귀하|귀중)$/;
+const HJ_STMT_HEAD_LABEL_RE=/^(받는분|수신|수신처|거래처|작성일|작성일자|청구일|현장명|공사명|현장|공사일자|작업일자|시공일|공사기간)$/;
+const HJ_STMT_SUPPLIER_RE=/^(공급자|공급받는자|사업자|등록번호|상호|대표자|주소|사업장|업태|종목|전화|연락처|휴대폰|tel|fax|팩스|이메일|e-?mail|작성자)/i;
+function hjStmtDocOf(sheets,fileName){
+  let t='';
+  (sheets||[]).some(s=>(Array.isArray(s&&s.grid)?s.grid:[]).slice(0,6).some(row=>(Array.isArray(row)?row:[]).some(v=>{const k=typeof v==='string'?hjStmtKey(v):'';if(/^(공사|작업)내역서/.test(k)){t=k.slice(0,2);return true;}return false;})));
+  if(t)return t+'내역서';
+  return /공사\s*내역서/.test(hjStmtCell(fileName))?'공사내역서':'작업내역서';
+}
+// 파일 이름의 현장 부분 — '공사내역서20261120_○○마을_101동1203호.xlsx' → '○○마을 101동1203호'(사본 '(1)'·'_수정' 등은 뗌). 문서 이름뿐이면 ''
+function hjStmtFileSite(fileName){
+  const s=hjStmtCell(String(fileName||'').normalize('NFC').replace(/\.[^.]+$/,'').replace(/^.*?(?:공사|작업)\s*내역서/,'').replace(/^[\s_-]*(?:20\d{6})?[\s_-]*/,'')
+    .replace(/\s*\(\d+\)$/,'').replace(/[\s_-]*(?:수정본?|최종|사본|복사본)\d*$/,'').replace(/_+/g,' ')).slice(0,60);
+  return /내역|견적|계산서|명세|사진/.test(s)?'':s;
+}
+function hjStmtQty(v){if(typeof v==='number')return isFinite(v)?v:null;const m=hjStmtCell(v).replace(/,/g,'').match(/^(\d+(?:\.\d+)?)/);return m?+m[1]:null;}
+// 내역서 견적 제목 — '문서 받는분 M/D · 현장'. 받는 분이 현장 이름으로 시작하면(공사내역서 — 받는 분 = 현장명) 현장을 다시 붙이지 않는다
+function hjStmtQuoteTitle(doc,to,date,project){
+  const t=hjStmtCell(to),pk=hjStmtKey(project),same=!!(t&&pk&&hjStmtKey(t).indexOf(pk)===0);
+  return (doc+' '+t+' '+hjStmtMd(date)+(same?'':' · '+project)).replace(/\s+/g,' ').trim();
+}
+// 견적 품목 규격 — 'M/D 위치'(위치가 작업명과 같으면 뺌) + v632 공사내역서 줄의 note(공정·규격·수량)
+function hjStmtSpecBase(d,l){return ((hjStmtMd(d)?hjStmtMd(d)+' ':'')+(hjStmtCell(l&&l.loc)!==hjStmtCell(l&&l.work)?hjStmtCell(l&&l.loc):'')).trim();}
+function hjStmtItemSpec(l){const b=hjStmtSpecBase(l&&l.d,l),n=hjStmtCell(l&&l.note);return n?(b?b+' · ':'')+n:b;}
+/* 이미 넣은 공사내역서 견적의 이름표(불러올 때 — applyData). 원본 이름이 '공사내역서…'인데 doc 가 예전 기본값('작업내역서'·없음)이면 doc='공사내역서',
+   빈 받는 분 = 줄 위치가 하나뿐이면 그 위치(공사내역서 줄 위치 = 현장명) · 아니면 파일 이름의 현장 부분, 제목은 예전 꼴 그대로일 때만 새 꼴로(가상 견적 파일 이름도).
+   금액·줄·날짜는 안 건드린다. doc 가 바뀌므로 한 번만(멱등) — 새로 넣은 공사내역서는 doc 가 이미 '공사내역서'라, 확인 창에서 받는 분을 일부러 비웠으면 그대로 둔다. */
+function hjStmtDocRelabel(){
+  let n=0;
+  (state.quotes||[]).forEach(q=>{
+    const s=q&&q.stmt;if(!s||typeof s!=='object'||(s.doc&&s.doc!=='작업내역서'))return;
+    const src=hjStmtCell(hjStmtSrcOf(q));if(!/^공사\s*내역서/.test(src))return;
+    const oldTitle=(String(s.doc||'작업내역서')+' '+hjStmtCell(s.to)+' '+hjStmtMd(s.date)+' · '+q.project).replace(/\s+/g,' ').trim();
+    s.doc='공사내역서';
+    if(!hjStmtCell(s.to)){const locs=[...new Set((Array.isArray(s.lines)?s.lines:[]).map(l=>hjStmtCell(l&&l.loc)).filter(Boolean))],t=locs.length===1?locs[0]:hjStmtFileSite(src);if(t)s.to=t.slice(0,60);}
+    if(String(q.title||'')===oldTitle){q.title=hjStmtQuoteTitle(s.doc,s.to,s.date,q.project);const vf=(state.files||[]).find(f=>f&&f._fromQuote&&f.id==='quote_'+q.id);if(vf)vf.name='[견적서] '+(q.title||q.no)+'.pdf';}
+    n++;
+  });
+  if(n&&hjRefHealOk()){try{markDirty();}catch(e){}}
+  return n;
+}
 const HJ_STMT_TOTAL_RE=/^(합계|총계|총합계|총액|총금액|총공사금액|청구금액|청구액|합계금액|total|grandtotal)/i;
 const HJ_STMT_SUMROW_RE=/^(공급가액|공급가|부가세|부가가치세|세액|vat)/i;
 const HJ_STMT_AMT_KEYS=[/^작업비용$/,/^(청구금액|공사금액|작업금액)$/,/^금액$/,/^공급가액$/,/(작업비|공사비|시공비)$/,/(금액|비용)$/];
@@ -41950,11 +42010,12 @@ function hjStmtHeaderAt(row){
   const c={},keys=(row||[]).map(hjStmtKey);
   keys.forEach((k,i)=>{if(!k)return;
     if(c.loc==null&&/(위치|현장명|현장|주소|장소)$/.test(k))c.loc=i;
-    else if(c.work==null&&/(작업명|작업내용|공사내용|품목|내용|항목)$/.test(k))c.work=i;
+    else if(c.work==null&&/(작업명|작업내용|공사내용|품목|품명|내용|항목)$/.test(k))c.work=i;
     else if(c.date==null&&/(작업날짜|날짜|일자|작업일|시공일)$/.test(k))c.date=i;
     else if(c.price==null&&/단가$/.test(k))c.price=i;
     else if(/^(세액|부가세)$/.test(k))c.tax=i;
-    else if(k==='월')c.mon=i;else if(k==='일')c.day=i;});
+    else if(k==='월')c.mon=i;else if(k==='일')c.day=i;
+    else if(c.cat==null&&/^(공정|공종)$/.test(k))c.cat=i;else if(c.qty==null&&k==='수량')c.qty=i;else if(c.unit==null&&k==='단위')c.unit=i;else if(c.spec==null&&/^규격/.test(k))c.spec=i;});   // v632 공사내역서 표(보기·수량×단가 확인만)
   for(const re of HJ_STMT_AMT_KEYS){
     const i=keys.findIndex((k,j)=>k&&re.test(k)&&!HJ_STMT_TOTAL_RE.test(k)&&j!==c.loc&&j!==c.work&&j!==c.date&&j!==c.price);
     if(i>=0){c.amt=i;c.amtKey=keys[i];break;}
@@ -41963,20 +42024,21 @@ function hjStmtHeaderAt(row){
   return c.amt!=null&&(c.work!=null||c.date!=null)&&(c.loc!=null||c.work!=null)?c:null;
 }
 function hjStmtReadRows(grid,hr,col,name,fallbackYear){
-  const out={name,lines:[],stated:null,to:'',date:'',site:'',workDate:'',vatHint:'',badAmt:[]};
-  // 머리글 위: 받는 분 · 작성일 · (위치 칸이 없을 때) 현장명 · 공사일자
-  const after=(row,i)=>{for(let j=i+1;j<row.length;j++){if(hjStmtCell(row[j])!==''||typeof row[j]==='number')return row[j];}return '';};
+  const out={name,lines:[],stated:null,to:'',date:'',site:'',workDate:'',vatHint:'',badAmt:[],qtyOff:[]};
+  // 머리글 위: 받는 분 · 작성일 · (위치 칸이 없을 때) 현장명 · 공사일자. v632 뒤 칸이 다음 이름표·공급자 칸(공사내역서 오른쪽)이면 값이 아니다(빈 칸)
+  const after=(row,i)=>{for(let j=i+1;j<row.length;j++){if(hjStmtCell(row[j])!==''||typeof row[j]==='number'){const v=row[j],k=typeof v==='string'?hjStmtKey(v):'';return k&&(HJ_STMT_HEAD_LABEL_RE.test(k)||HJ_STMT_SUPPLIER_RE.test(k))?'':v;}}return '';};
   for(let r=0;r<(hr<0?Math.min(grid.length,15):hr);r++){
     const row=grid[r]||[];
     row.forEach((v,i)=>{const k=hjStmtKey(v);
-      if(!out.to&&/^(받는분|수신|수신처|거래처)$/.test(k))out.to=hjStmtCell(after(row,i)).replace(/^귀하$/,'');
+      if(!out.to&&/^(받는분|수신|수신처|거래처)$/.test(k))out.to=hjStmtCell(after(row,i)).replace(HJ_STMT_HONOR_RE,'');   // v632 '홍길동 귀하'·'○○ 귀중' → 이름만 · '귀하'만 → ''
       if(!out.date&&/^(작성일|작성일자|청구일)$/.test(k))out.date=hjStmtDate(after(row,i),fallbackYear);
       if(!out.site&&/^(현장명|공사명|현장)$/.test(k))out.site=hjStmtCell(after(row,i));
       if(!out.workDate&&/^(공사일자|작업일자|시공일|공사기간)$/.test(k))out.workDate=hjStmtDate(after(row,i),fallbackYear);});
   }
   if(hr<0||!col)return out;
+  out.locSrc=col.loc!=null?'col':out.site?'site':'work';   // v632 위치를 어디서 읽었나(공사내역서에 위치 칸·현장명이 모두 없으면 hjStmtParse 가 파일 이름으로)
   const year=(out.date||out.workDate||'').slice(0,4)||fallbackYear;
-  let prev=null,run=0,sec=0,sawTotal=false,taxSum=0;
+  let prev=null,run=0,sec=0,sawTotal=false,taxSum=0,vatRow=0;
   for(let r=hr+1;r<grid.length;r++){
     const row=grid[r]||[],keys=row.map(hjStmtKey),first=keys.find(k=>k)||'';
     if(!first)continue;
@@ -41987,12 +42049,15 @@ function hjStmtReadRows(grid,hr,col,name,fallbackYear){
       let a=amt;if(a==null)for(let j=row.length-1;j>=0&&a==null;j--){const x=hjStmtAmt(row[j]);if(x)a=x;}
       if(a!=null)out.stated=a;sawTotal=true;sec=0;prev=null;continue;
     }
-    if(HJ_STMT_SUMROW_RE.test(first))continue;
-    const dRaw=col.date!=null?row[col.date]:'',dTxt=hjStmtCell(dRaw),work=col.work!=null?hjStmtCell(row[col.work]):'';
+    if(HJ_STMT_SUMROW_RE.test(first)){
+      if(/^(부가세|부가가치세|세액|vat)/i.test(first)){let a=amt;if(a==null)for(let j=row.length-1;j>=0&&a==null;j--){const x=hjStmtAmt(row[j]);if(x)a=x;}if(a>0)vatRow+=a;}   // v632 부가세 줄 — 끝에서 합계와 맞춰 본다
+      continue;
+    }
+    const dRaw=col.date!=null?row[col.date]:'',dTxt=hjStmtCell(dRaw),work=col.work!=null?hjStmtCell(row[col.work]):'',cat=col.cat!=null?hjStmtCell(row[col.cat]):'';
     const locCell=col.loc!=null?hjStmtCell(row[col.loc]):'',amtRaw=hjStmtCell(row[col.amt]);
     if(col.tax!=null){const t=hjStmtAmt(row[col.tax]);if(t>0)taxSum+=t;}
     // 이름 없이 금액만 있는 줄 = 지금까지 합(합계) 또는 이 구역 합(소계)
-    if(amt!=null&&amt>0&&!work&&!locCell&&!dTxt&&out.lines.length&&(amt===run||amt===sec)){if(amt===run){out.stated=amt;sawTotal=true;}sec=0;prev=null;continue;}
+    if(amt!=null&&amt>0&&!work&&!cat&&!locCell&&!dTxt&&out.lines.length&&(amt===run||amt===sec)){if(amt===run){out.stated=amt;sawTotal=true;}sec=0;prev=null;continue;}
     if(amt==null){
       if(amtRaw)out.badAmt.push(amtRaw);   // 글자는 있는데 금액으로 못 읽은 칸 — 확인 창에 알린다(조용히 사라지지 않게)
       if(!sawTotal&&work&&prev&&(col.loc==null||!locCell||locCell===prev.loc))prev.work=(prev.work?prev.work+' · ':'')+work;
@@ -42001,12 +42066,20 @@ function hjStmtReadRows(grid,hr,col,name,fallbackYear){
     const mo=col.mon!=null?+hjStmtCell(row[col.mon]):0,dy=col.day!=null?+hjStmtCell(row[col.day]):0;   // 세금계산서 품목표: 월 | 일 칸
     const d=col.date==null?(mo>=1&&mo<=12&&dy>=1&&dy<=31?year+'-'+pad(mo)+'-'+pad(dy):(col.mon!=null&&prev?prev.d:(out.workDate||''))):(dTxt||typeof dRaw==='number'?hjStmtDate(dRaw,year):(prev?prev.d:''));
     // 위치: 칸 값 → 위 줄 → (위치 칸이 없으면) 머리글 위 현장명 → 품목 글자 그대로(세금계산서 품목에 '아파트 동·호'가 들어 있다)
-    const loc=col.loc!=null?(locCell||(prev?prev.loc:'')):(out.site||work);
-    const line={d,loc,work:work+(amt===0&&/서비스|무상|무료/.test(amtRaw)&&!/서비스/.test(work)?'(서비스)':''),amt,sheet:name};
+    const wk=work||cat;   // v632 항목이 빈 공사내역서 줄은 공정을 작업명으로
+    const loc=col.loc!=null?(locCell||(prev?prev.loc:'')):(out.site||wk);
+    const line={d,loc,work:wk+(amt===0&&/서비스|무상|무료/.test(amtRaw)&&!/서비스/.test(wk)?'(서비스)':''),amt,sheet:name};
+    if(col.cat!=null||col.spec!=null||col.qty!=null||col.unit!=null){   // v632 공사내역서 표 — 공정·규격/비고·수량·단위·단가는 보기만(note · 저장 줄에는 안 들어감)
+      const q=col.qty!=null?hjStmtQty(row[col.qty]):null,u=col.unit!=null?hjStmtCell(row[col.unit]):'',p=col.price!=null&&col.price!==col.amt?hjStmtAmt(row[col.price]):null;
+      const note=[cat&&cat!==wk?cat:'',col.spec!=null?hjStmtCell(row[col.spec]):'',q!=null&&(u||q!==1)?String(q)+u+(q!==1&&p?' × '+hjNum(p):''):''].filter(Boolean).join(' · ');
+      if(note)line.note=note;
+      if(q!=null&&q>0&&p!=null&&Math.abs(Math.round(q*p)-amt)>1)out.qtyOff.push(wk||hjNum(amt));
+    }
     out.lines.push(line);prev=line;run+=amt;sec+=amt;
   }
   // 금액 칸이 '공급가액'이거나 세액 칸에 금액이 있으면 공급가(부가세 별도) 양식 — 확인 창의 기본값만 바꾼다
   if(col.amtKey==='공급가액'||taxSum>0)out.vatHint='separate';
+  else if(vatRow>0&&out.stated!=null&&out.stated===run+vatRow&&vatRow===Math.round(run*0.1)){out.vatHint='separate';out.vatRow=vatRow;}   // v632 공급가액·부가세·합계 줄(합계 = 줄 합 + 부가세 10%)
   return out;
 }
 function hjStmtParseSheet(grid,name,fallbackYear){
@@ -42024,7 +42097,9 @@ function hjStmtParse(sheets,fileName){
   const fn=hjStmtCell(fileName);
   const fm=fn.match(/(20\d{2})(\d{2})(\d{2})/);
   const fileYear=fm?fm[1]:String(new Date().getFullYear());
+  const doc=hjStmtDocOf(sheets,fn),fileSite=doc==='공사내역서'?hjStmtFileSite(fn):'';   // v632
   const parsed=(sheets||[]).map(s=>hjStmtParseSheet(s.grid,s.name,fileYear)).filter(s=>s.lines.length);
+  if(doc==='공사내역서')parsed.forEach(s=>{if(s.locSrc==='work')s.lines.forEach(l=>{l.loc=fileSite;});});   // v632 위치 칸·현장명이 없는 공사내역서 — 항목 글자를 위치로 쓰지 않는다
   const warn=[];
   const covers=(a,b)=>{const m=new Map();a.lines.forEach(l=>{const k=hjStmtLineId(l);m.set(k,(m.get(k)||0)+1);});return b.lines.every(l=>{const k=hjStmtLineId(l),n=m.get(k)||0;if(!n)return false;m.set(k,n-1);return true;});};
   const sup=parsed.length>1?parsed.find(a=>parsed.every(b=>b===a||covers(a,b))):null;
@@ -42044,15 +42119,20 @@ function hjStmtParse(sheets,fileName){
   const head=order.find(s=>used.includes(s.name)&&(s.to||s.date))||order.find(s=>s.to||s.date)||{};
   const toFromName=(fn.replace(/\.[^.]+$/,'').match(/20\d{6}_([^_]+)$/)||[])[1]||'';   // '작업내역서20261030_시험누수.xlsx' → 시험누수
   const date=head.date||(fm?fm[1]+'-'+fm[2]+'-'+fm[3]:localDate());
-  const to=(head.to&&!/^(미기재|현장별)/.test(head.to)?head.to:'')||(/내역|견적|계산서|명세|사진/.test(toFromName)?'':toFromName);   // '20261021_공사내역서' 는 거래처가 아니다
+  // v632 공사내역서: 수신이 비면('귀하' — 고객에게 직접 냄) 현장명 → 파일 이름의 현장 부분(고객마다 따로 — 위 v632 주석)
+  const site=doc==='공사내역서'?hjStmtCell((order.find(s=>used.includes(s.name)&&s.site)||{}).site||''):'';
+  const to=(head.to&&!/^(미기재|현장별)/.test(head.to)?head.to:'')||(doc==='공사내역서'?(site||fileSite).slice(0,60):(/내역|견적|계산서|명세|사진/.test(toFromName)?'':toFromName));   // '20261021_공사내역서' 는 거래처가 아니다
   const sum=lines.reduce((a,l)=>a+l.amt,0);
-  if(stated!=null&&stated!==sum)warn.push('내역서 합계 '+hjNum(stated)+'원과 줄 금액 합 '+hjNum(sum)+'원이 다릅니다 — 원본을 확인하세요.');
+  const usedS=order.filter(s=>used.includes(s.name)),vatRows=usedS.reduce((a,s)=>a+(s.vatRow||0),0);
+  if(stated!=null&&stated!==sum&&!(vatRows>0&&stated===sum+vatRows))warn.push('내역서 합계 '+hjNum(stated)+'원과 줄 금액 합 '+hjNum(sum)+'원이 다릅니다 — 원본을 확인하세요.');   // v632 합계 = 줄 합 + 부가세 줄이면 맞음(공급가 양식)
   if(lines.some(l=>!l.loc))warn.push('위치가 빈 줄이 있습니다 — 그 줄은 현장을 직접 고르세요.');
-  const bad=[].concat(...order.filter(s=>used.includes(s.name)).map(s=>s.badAmt||[]));
+  const bad=[].concat(...usedS.map(s=>s.badAmt||[]));
   if(bad.length)warn.push('금액으로 읽지 못한 칸 '+bad.length+'개('+bad.slice(0,3).map(x=>'‘'+x+'’').join(', ')+') — 그 줄은 빠졌습니다. 원본을 고쳐 다시 넣으세요.');
-  const vatHint=order.some(s=>used.includes(s.name)&&s.vatHint==='separate')?'separate':'included';
-  if(vatHint==='separate')warn.push('금액 칸이 공급가액(세액 따로)인 양식입니다 — 부가세를 \'공급가\'로 골라 두었습니다.');
-  return {file:fn,to,date,lines,stated,sum,sheets:used,skippedSheets:skipped,warn,vatHint};
+  const qoff=[].concat(...usedS.map(s=>s.qtyOff||[]));
+  if(qoff.length)warn.push('금액이 수량×단가와 다른 줄 '+qoff.length+'개('+qoff.slice(0,3).map(x=>'‘'+x+'’').join(', ')+') — 원본을 확인하세요(엑셀 수식 값이 비어 있으면 금액이 0원으로 읽혀요).');   // v632
+  const vatHint=usedS.some(s=>s.vatHint==='separate')?'separate':'included';
+  if(vatHint==='separate')warn.push(vatRows>0&&!usedS.some(s=>s.vatHint==='separate'&&!s.vatRow)?'부가세 줄('+hjNum(vatRows)+'원)이 따로 있는 양식입니다(합계 = 줄 합 + 부가세) — 부가세를 \'공급가\'로 골라 두었습니다.':'금액 칸이 공급가액(세액 따로)인 양식입니다 — 부가세를 \'공급가\'로 골라 두었습니다.');
+  return {file:fn,doc,to,date,lines,stated,sum,sheets:used,skippedSheets:skipped,warn,vatHint};
 }
 // 위치별 묶음 + 현장 후보·기본 선택. done = 이미 반영된 '파일#현장'
 function hjStmtGroups(r){
@@ -42091,9 +42171,9 @@ function hjStmtBuildQuote(o){
   const memo=[doc+' '+o.date+(to?' · '+to:'')+' — 📑 작업내역서 반영','원본: '+(o.file||o.src),
     o.vat==='separate'?'작업비용 = 공급가(부가세 10% 따로 받음) → 견적 합계 = 공급가 + 부가세':'작업비용 = 부가세 포함 합계(내역서 합계 그대로 매출)',
     ...(o.flag?['확인: '+o.flag]:[])].join('\n');
-  return {id:uid(),title:(doc+' '+to+' '+hjStmtMd(o.date)+' · '+o.project).replace(/\s+/g,' ').trim(),no:hjQuoteNextNo(o.date),date:o.date,place:locs.join(' / '),
+  return {id:uid(),title:hjStmtQuoteTitle(doc,to,o.date,o.project),no:hjQuoteNextNo(o.date),date:o.date,place:locs.join(' / '),
     vatIncluded:true,accountIdx:null,memo,project:o.project,
-    items:lines.map((l,i)=>({name:hjStmtCell(l.work)||hjStmtCell(l.loc)||'작업',spec:((hjStmtMd(l.d)?hjStmtMd(l.d)+' ':'')+(hjStmtCell(l.loc)!==hjStmtCell(l.work)?hjStmtCell(l.loc):'')).trim(),qty:1,price:prices[i]})),
+    items:lines.map((l,i)=>({name:hjStmtCell(l.work)||hjStmtCell(l.loc)||'작업',spec:hjStmtItemSpec(l),qty:1,price:prices[i]})),
     createdAt:new Date().toISOString(),result:'won',
     stmt:{v:1,doc,to,date:o.date,file:o.file||o.src,src:o.src,key:o.src+'#'+o.project,vat:o.vat==='separate'?'separate':'included',
       total:o.vat==='separate'?A+Math.round(A*0.1):A,lines:lines.map(l=>({d:l.d||'',loc:hjStmtCell(l.loc),work:hjStmtCell(l.work),amt:Math.round(num(l.amt))})),...(o.flag?{check:o.flag}:{})}};
@@ -42117,7 +42197,7 @@ function hjStmtExistingEst(project){
 function hjStmtAppend(q,lines){
   const st=q.stmt,vat=st.vat==='separate'?'separate':'included';
   const amts=lines.map(l=>Math.round(num(l.amt))),prices=hjStmtPrices(amts,vat);
-  lines.forEach((l,i)=>q.items.push({name:hjStmtCell(l.work)||hjStmtCell(l.loc)||'작업',spec:((hjStmtMd(l.d)?hjStmtMd(l.d)+' ':'')+(hjStmtCell(l.loc)!==hjStmtCell(l.work)?hjStmtCell(l.loc):'')).trim(),qty:1,price:prices[i]}));
+  lines.forEach((l,i)=>q.items.push({name:hjStmtCell(l.work)||hjStmtCell(l.loc)||'작업',spec:hjStmtItemSpec(l),qty:1,price:prices[i]}));
   st.lines=(st.lines||[]).concat(lines.map(l=>({d:l.d||'',loc:hjStmtCell(l.loc),work:hjStmtCell(l.work),amt:Math.round(num(l.amt))})));
   const tot=st.lines.reduce((a,l)=>a+hjStmtLineAmt(l),0);   // v628 미포함 줄은 0
   st.total=vat==='separate'?tot+Math.round(tot*0.1):tot;
@@ -42239,7 +42319,7 @@ function hjStmtLineEditPlan(qid,li,o){
   cl.amt=amt;if(amt===o0)delete cl.amt0;else cl.amt0=o0;
   if(skip)cl.skip=true;else delete cl.skip;
   if(cl.d0!=null||cl.amt0!=null||cl.skip)cl.edAt=today;else delete cl.edAt;
-  const it=c.items[i];if(it)it.spec=((hjStmtMd(d)?hjStmtMd(d)+' ':'')+(hjStmtCell(cl.loc)!==hjStmtCell(cl.work)?hjStmtCell(cl.loc):'')).trim();
+  const it=c.items[i];if(it){const ob=hjStmtSpecBase(was.d,cl),sp=String(it.spec||''),tail=ob&&sp.indexOf(ob+' · ')===0?sp.slice(ob.length+3):'',nb=hjStmtSpecBase(d,cl);it.spec=tail?(nb?nb+' · ':'')+tail:nb;}   // v632 공사내역서 품목 규격 뒤의 공정·수량(note)은 그대로
   hjStmtReprice(c);
   const src=hjStmtSrcOf(q),before=quoteCalc(q).total,after=quoteCalc(c).total,counted=!q.exSum&&!!q.project;
   let srcBefore=0,paidSrc=0;
@@ -42562,13 +42642,13 @@ function hjStmtReview(r,opts){
     const sum=g.lines.reduce((a,l)=>a+l.amt,0);
     return `<div class="stmt-group" data-stmt-g="${i}" style="border:1px solid var(--line-soft);border-radius:10px;padding:10px;margin:0 0 8px">
       <div style="font-weight:700;font-size:13px">📍 ${escapeHtml(g.loc||'(위치 없음)')} <span style="float:right">${won(sum)}</span></div>
-      <div style="font-size:12px;color:var(--muted);margin:4px 0 6px;line-height:1.5">${g.lines.map(l=>escapeHtml((hjStmtMd(l.d)?hjStmtMd(l.d)+' ':'')+(l.work||'작업')+' '+hjNum(l.amt))).join('<br>')}</div>
+      <div style="font-size:12px;color:var(--muted);margin:4px 0 6px;line-height:1.5">${g.lines.map(l=>escapeHtml((hjStmtMd(l.d)?hjStmtMd(l.d)+' ':'')+(l.work||'작업')+' '+hjNum(l.amt))+(l.note?' <span data-stmt-note-line style="opacity:.85">('+escapeHtml(l.note)+')</span>':'')).join('<br>')}</div>
       <select data-stmt-proj="${i}" aria-label="${escapeAttr((g.loc||'위치 없음')+' 현장 선택')}" style="width:100%;min-height:44px;font-size:16px">${projOpts(g)}</select>
       <div class="hint" data-stmt-note="${i}" style="font-size:11.5px;margin-top:4px"></div>
     </div>`;
   }).join('');
   const body=`<div class="stmt-review">
-    <p style="font-size:13px;line-height:1.6;margin:0 0 8px">‘${escapeHtml(r.file)}’ · 줄 ${r.lines.length}개 · 줄 합 <b>${won(r.sum)}</b>${r.stated!=null?' · 내역서 합계 '+won(r.stated):''}${r.sheets.length>1||(r.skippedSheets||[]).length?' · 읽은 시트 '+escapeHtml(r.sheets.join(', ')):''}</p>
+    <p style="font-size:13px;line-height:1.6;margin:0 0 8px">‘${escapeHtml(r.file)}’${r.doc&&r.doc!=='작업내역서'?' · <b data-stmt-doc>'+escapeHtml(r.doc)+'</b>':''} · 줄 ${r.lines.length}개 · 줄 합 <b>${won(r.sum)}</b>${r.stated!=null?' · 내역서 합계 '+won(r.stated):''}${r.sheets.length>1||(r.skippedSheets||[]).length?' · 읽은 시트 '+escapeHtml(r.sheets.join(', ')):''}</p>
     ${r.warn.map(w=>`<p class="hint" style="font-size:12px;color:#b45309;margin:0 0 6px">⚠ ${escapeHtml(w)}</p>`).join('')}
     ${missHtml}
     <div style="display:flex;gap:8px;flex-wrap:wrap;margin:0 0 8px">
@@ -42584,7 +42664,7 @@ function hjStmtReview(r,opts){
     <div id="stmtExisting"></div>
     <p class="hint" id="stmtSummary" style="font-size:12.5px;margin:8px 0 0"></p>
   </div>`;
-  openModal('📑 작업내역서 반영',body,[
+  openModal('📑 '+(r.doc||'작업내역서')+' 반영',body,[
     {label:'취소',cls:'ghost',fn:closeModal},
     {label:'반영',cls:'blue',fn:async()=>{
       if(cur.busy)return;
@@ -42597,7 +42677,7 @@ function hjStmtReview(r,opts){
         if(d==='add'||d==='skip')return Object.assign({},l,{revise:d});
         const a=d.split(':'),qid=a[1],li=+a[2],amt=cur.revAmt.get(d);
         return Object.assign({},l,{revise:'replace',reviseTo:{qid,li,amt:amt==null?null:amt}});};
-      const plan={src:r.file,file:r.file,doc:'작업내역서',to:hjStmtCell((root.querySelector('#stmtTo')||{}).value||''),date:(root.querySelector('#stmtDate')||{}).value||r.date,
+      const plan={src:r.file,file:r.file,doc:r.doc||'작업내역서',to:hjStmtCell((root.querySelector('#stmtTo')||{}).value||''),date:(root.querySelector('#stmtDate')||{}).value||r.date,
         vat:((root.querySelector('input[name="stmtVat"]:checked')||{}).value)==='separate'?'separate':'included',
         groups:cur.groups.map(g=>({loc:g.loc,lines:g.lines.map(withRev),choice:g.choice})),exclude:[...cur.exclude]};
       cur.busy=true;__modalCloseLocked=true;
@@ -42606,7 +42686,7 @@ function hjStmtReview(r,opts){
       try{if(opts&&opts.snapLabel){try{await hjSnapshot(opts.snapLabel,true);}catch(e){}}res=await hjStmtApplySafe(plan);}catch(e){toast('반영하지 못했습니다: '+((e&&e.message)||e));return;}   // v631 요청에서 열었으면 안전판 먼저(요청함 ✓ 와 같게)
       finally{cur.busy=false;__modalCloseLocked=false;btns.forEach(b=>{if(b.isConnected)b.disabled=false;});}
       closeModal();render();
-      toast('📑 작업내역서 반영: 새 견적 '+res.quotes.length+'건'+(res.appended.length?' · 기존 견적에 줄 추가 '+res.appended.length+'건':'')+(res.replaced.length?' · 금액 바꾼 줄 '+res.replaced.length+'개':'')+' · '+won(res.total)+(res.newProjects.length?' · 새 현장 '+res.newProjects.length:'')+(res.excluded?' · 기존 견적 '+res.excluded+'건 집계 제외':'')+(res.dupLines?' · 이미 반영된 줄 '+res.dupLines+'개 건너뜀':'')+(res.reviseSkipped?' · 넣지 않은 줄 '+res.reviseSkipped+'개':''));
+      toast('📑 '+(r.doc||'작업내역서')+' 반영: 새 견적 '+res.quotes.length+'건'+(res.appended.length?' · 기존 견적에 줄 추가 '+res.appended.length+'건':'')+(res.replaced.length?' · 금액 바꾼 줄 '+res.replaced.length+'개':'')+' · '+won(res.total)+(res.newProjects.length?' · 새 현장 '+res.newProjects.length:'')+(res.excluded?' · 기존 견적 '+res.excluded+'건 집계 제외':'')+(res.dupLines?' · 이미 반영된 줄 '+res.dupLines+'개 건너뜀':'')+(res.reviseSkipped?' · 넣지 않은 줄 '+res.reviseSkipped+'개':''));
       if(opts&&typeof opts.onApplied==='function'){try{opts.onApplied(res);}catch(e){}}   // v631 요청함 ✓ 에서 열었으면 그 요청을 처리로
     }}],true);
   const root=$('#modalRoot');
@@ -42930,7 +43010,7 @@ async function hjStmtApplyRead(f){
 // 확인 창 기본값 그대로의 반영 계획(plan — hjStmtApply 에 그대로) + 저절로 넣어도 되는지(why '' = 됨). 읽기만
 function hjStmtApplyPlan(r){
   const groups=hjStmtGroups(r),all=[];groups.forEach(g=>all.push(...g.lines));
-  const plan={src:r.file,file:r.file,doc:'작업내역서',to:hjStmtCell(r.to||''),date:r.date,vat:r.vatHint==='separate'?'separate':'included',
+  const plan={src:r.file,file:r.file,doc:r.doc||'작업내역서',to:hjStmtCell(r.to||''),date:r.date,vat:r.vatHint==='separate'?'separate':'included',
     groups:groups.map(g=>({loc:g.loc,lines:g.lines,choice:g.choice})),exclude:[]};
   const cls=hjStmtClassify(all),by=new Map();
   groups.forEach(g=>{const p=hjStmtChoiceName(g.choice);if(p)by.set(p,(by.get(p)||0)+g.lines.filter(l=>!cls.dup.has(l)).length);});
@@ -43001,7 +43081,7 @@ function hjStmtApplyPreview(a){
     out.push(F.applied?'이미 넣은 내역서예요 — 다시 넣지 않고 처리로만 표시해요':F.miss?F.miss:'원본을 아직 읽지 않았어요 — 만물 폴더를 연 PC에서 읽어 확인한 뒤 넣어요');
   }else{
     const r=P.r,A=P.A;
-    if(r)out.push('📄 '+name+' · '+(hjStmtCell(r.to)?'받는 분 '+hjStmtCell(r.to)+' · ':'')+'작성일 '+(r.date||'모름')+' · 합계 '+won(Math.round(num(r.stated!=null?r.stated:r.sum))));
+    if(r)out.push('📄 '+name+' · '+(r.doc&&r.doc!=='작업내역서'?r.doc+' · ':'')+(hjStmtCell(r.to)?'받는 분 '+hjStmtCell(r.to)+' · ':'')+'작성일 '+(r.date||'모름')+' · 합계 '+won(Math.round(num(r.stated!=null?r.stated:r.sum))));
     if(A)out.push('줄 '+A.lines+'개'+(A.dup?'(이미 든 줄 '+A.dup+'개는 건너뜀)':'')+' → '+(A.projects.length?A.projects.slice(0,4).map(x=>x.project+' '+x.lines+'줄').join(' · ')+(A.projects.length>4?' 외 '+(A.projects.length-4)+'곳':''):'현장 못 정함'));
     if(A&&A.existing)out.push('견적이 따로 있는 현장 '+A.existing+'곳 — 그 견적은 그대로 둬요(내역서로 대신하면 📑 반영에서 집계 제외)');
     out.push(P.st==='auto'?'애매한 것이 없어 카톡 승인이면 저절로 넣어요(확인 창 기본값 그대로 · 새 현장·금액 바꾸기 없음)'
