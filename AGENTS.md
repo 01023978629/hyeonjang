@@ -3,6 +3,24 @@
 > 이 저장소에서 작업하는 모든 AI 에이전트(Codex·Claude)가 시작 전에 읽는 문서.
 > 2026-09-07 기준. 낡은 내용을 발견하면 **이 문서부터 고쳐라.**
 
+## 2026-11-30 v635 넣은 내역서의 원본 확인값(stmt.sha256)·같은 이름 수정본 · 공사내역서 고객용 미수 안내
+
+대표 승인(11/30). 예전엔 '이미 넣음'이 파일 이름뿐이라, 한 번 넣은 내역서를 같은 이름으로 고쳐(줄·금액) 다시 요청하면 '이미'로 처리됐다.
+- 적기: `hjStmtApply` 가 넣은 원본(`plan.src`)의 견적 **모두**에 `q.stmt.sha256`(64자 hex · 새 최상위 키 없음 — `PAID_SERIALIZED_STATE_KEYS` 그대로).
+  값은 📑 반영·파일 고르기 = 원본 바이트(`hjStmtReadFile`), `stmt_apply` = 원본 바이트 또는 카톡 승인 요청의 `a.sha256`(봇 칸 — `hjStmtStampSha`).
+  확인 창에서 [반영]하면 줄이 다 이미 들어 있어도 적는다(`res.stamped` — 그 판을 대표가 봤다). 이름이 다른 수정본(`revFiles`)으로 금액만 바꾼 견적은 그 원본 것이 아니라 안 건드림.
+- 보기(`hjStmtShaChanged` → `hjStmtApplyFind` 의 `changed`): 카톡 승인 요청(`__hjStmtTrustedArgs`)의 `a.sha256` 만 견준다. sha 가 적힌 견적이 없으면(v634 까지의 옛 견적) 이름 기준 그대로 '이미'.
+  같으면 '이미', 다르면 `hjStmtApplyPrep` 이 읽어서 `hjStmtClassify`·`hjStmtRevisions` 로 금액 바뀐 줄·새 줄·새 파일에 없는 줄을 세어 **hold · fix `stmt_review`**(저절로 안 넣음).
+  줄이 모두 그대로면 `same`. 요청함 [📑 반영 열기] → 확인 창(이미 든 줄은 건너뜀 · 금액 바꾸기는 안전판 먼저 — v583 그대로).
+- v634 와의 관계: 바뀐 파일은 hold 라 `hjStmtApplyHeldGuard` 와 무관(줄 그대로인 봇 칸 `same` 은 가드가 PC 까닭을 봄) · 요청 뒤에 또 바뀌면 예전처럼 `fix pc`+`orig` ·
+  폰 차단은 `fix pc` 일 때만이라 바뀐 파일(`stmt_review`)은 폰도 봇 칸으로 확인 창.
+- **카톡봇은 아직 이름 기준**(`collect.unapplied()` — 넣은 이름은 후보에서 빠지고, 결재 열쇠 `stmt-apply:{name}` 가 이미 '넘김'이라 다시 못 올림). 봇 v1.9.35 에서
+  현장웹 sha ≠ 파일 sha 면 후보로, 열쇠 `stmt-apply:{name}@{sha12}`, `stmt_changed` 가 접두로 거두기 — **v635 공개 뒤에**(v634 는 바뀐 파일을 '이미'로 처리해 버린다).
+- 미수 안내(`hjStmtDunText`·`hjStmtDunSend`·`hjStmtDunView`): 받는 분 묶음이 **모두** `stmt.doc==='공사내역서'` 면(`hjStmtDunCustomer`) 고객에게 보낼 '공사 대금 안내'
+  (공유 제목 `hjStmtDunTitle` · '담당자님'·현장 수·경과일 없음). 섞이면 예전 협력사 글. 묶음 기준(`stmt.to`)은 그대로.
+- 검사: 새 `tests/stmtsha-v635.unit.js` 6/6 · 변이 `HJ_V635_MUTATION` 11개 모두 실패 · `HJ_V635_BASELINE=866220e` 는 ①에서 실패 · v631~v634 변이 88개 그대로 실패.
+  앵커 고침: `stmtapply-v631` 'no-applied-check', `stmtsheets-v633` 'find-miss'.
+
 ## 2026-11-30 v634 카톡 승인 '안 들어간 까닭'·내역서 반영 손질 — v633 교차 검토(Gemini 4 Neon)가 찾은 6가지
 
 v633(PR 246) 공개 뒤 대표가 Gemini 4 Neon(구독 · Antigravity CLI, 읽기 전용 plan 모드 — 대표가 직접 실행)에게 같은 변경을 검토시켰다. 지적 7개 중 6개가 코드로 확인됐고(Claude 가 v633 을 만들고 검토할 때 놓친 것) 이 판에서 고쳤다. 핀 `hyeonjang-v634-heldfix`.

@@ -32,7 +32,7 @@ const SRC = fs.readFileSync(path.join(ROOT, 'index.html'), 'utf8');
 const MUT = {
   'no-revise': ['byK.forEach((ls,k)=>{const cs=exist.filter(x=>!x.used&&x.ks.includes(k));if(cs.length)ls.forEach(l=>rev.set(l,{cands:cs,sure:ls.length===1&&cs.length===1}));});', ''],
   'no-reprice': ['  q.items.forEach((it,i)=>{it.price=prices[i];});\n', ''],
-  'no-dirty': ['||res.newProjects.length||res.replaced.length)markDirty();', '||res.newProjects.length)markDirty();'],
+  'no-dirty': ['||res.newProjects.length||res.replaced.length||res.stamped)markDirty();', '||res.newProjects.length||res.stamped)markDirty();'],   // v635 res.stamped(원본 sha256 적음)가 뒤에 붙음
   'no-memo': ["x.q.memo=[String(x.q.memo||'')]", "void [String(x.q.memo||'')]"],
   'no-filemark': ["    x.q.stmt.revFiles=(Array.isArray(x.q.stmt.revFiles)?x.q.stmt.revFiles:[]).filter(f=>f!==src).concat(src).slice(-20);\n", ''],
   // 통합 검토(v587) — 수정본 표식을 견적마다 한 칸(stmt.file)에 덮어쓰면 앞선 수정본이 다시 '아직 안 넣음'이 되고 원본 파일 이름도 바뀐다

@@ -44,7 +44,7 @@ const MUT = {
   'rev-ok': ["  if(cls.rev.size)why.push('금액만 바뀐 줄 '", "  if(false)why.push('금액만 바뀐 줄 '"],
   'empty-same': ['none=A.lines>0&&!A.fresh&&!A.rev;', 'none=!A.fresh&&!A.rev;'],
   'prep-cap-small': ['HJ_STMT_APPLY_PREP_MAX=50;', 'HJ_STMT_APPLY_PREP_MAX=10;'],
-  'no-applied-check': ['  if(hjStmtUsedSet().has(name))return {applied:true,name};\n', ''],
+  'no-applied-check': ['  if(!changed&&hjStmtUsedSet().has(name))return {applied:true,name};\n', ''],
   'same-counted-new': ['          if(out&&out.이미)same++;else{n++;stmtN++;', '          if(false)same++;else{n++;stmtN++;'],
   'run-no-check': ["  if(P.st!=='auto')throw new Error('내역서를 넣지 않았어요 — '", "  if(P.st==='wait')throw new Error('내역서를 넣지 않았어요 — '"],
   'preview-phone': ["function hjStmtApplyMask(s){return hjAiMaskText(String(s==null?'':s).replace(HJ_AI_PHONE_RE,m=>hjBriefMaskPhone(m)));}", "function hjStmtApplyMask(s){return String(s==null?'':s);}"],
