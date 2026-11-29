@@ -39,7 +39,7 @@ const MUT = {
   'no-shape': ["for(const c of row){const t=typeof c;if(!(t==='string'||t==='boolean'||c===null||(t==='number'&&Number.isFinite(c))))return odd;}", ''],
   'no-size-cap': ['HJ_STMT_SHEETS_JSON_MAX=256*1024;', 'HJ_STMT_SHEETS_JSON_MAX=1e9;'],
   'no-hex-sha256': ["  if(!HJ_HEX64.test(String(a.sha256||'')))return {skip:'봇이 보낸 파일 확인값이 없어요'};\n", ''],
-  'find-miss': ["  if(!hit.length&&a.sheets!=null&&__hjStmtTrustedArgs.has(a)&&!/양식|서식|템플릿/.test(name))return {f:null,name};", ''],
+  'find-miss': ["  if(!hit.length&&a.sheets!=null&&__hjStmtTrustedArgs.has(a)&&!/양식|서식|템플릿/.test(name))return {f:null,name,...C};", ''],   // v635 같은 이름 수정본 표시(C)가 붙음
   'via-line': ["    if(P.via==='bot'&&r)out.push(", '    if(false)out.push('],
   'no-file-sha': ["if(a&&HJ_HEX64.test(String(a.sha256||''))&&await documentHash(R.buf)!==a.sha256)return {bad:", 'if(false)return {bad:'],
   'no-grid-cmp': ['    if(A.sheets&&JSON.stringify(R.sheets)!==A.js){', '    if(false){'],
