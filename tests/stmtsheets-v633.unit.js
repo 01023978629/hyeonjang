@@ -44,7 +44,7 @@ const MUT = {
   'no-file-sha': ["if(a&&HJ_HEX64.test(String(a.sha256||''))&&await documentHash(R.buf)!==a.sha256)return {bad:", 'if(false)return {bad:'],
   'no-grid-cmp': ['    if(A.sheets&&JSON.stringify(R.sheets)!==A.js){', '    if(false){'],
   'no-size-guard': ['    if(f&&Number(a.size)>0&&Number(f.size)>0&&Number(f.size)!==Number(a.size))return {bad:', '    if(false)return {bad:'],
-  'guard-off': ["  if(!P||P.st!=='auto'||P.via!=='bot'||!q||typeof q.id!=='string')return P;", '  return P;'],
+  'guard-off': ["  if(!P||(P.st!=='auto'&&P.st!=='same')||P.via!=='bot'||!q||typeof q.id!=='string')return P;", '  return P;'],   // v634 same 도 막음
   'trust-any': ["  if(!__hjStmtTrustedArgs.has(a))return {skip:'카톡에서 승인한 요청만 봇이 읽은 칸을 써요'};\n", '']
 };
 if (process.env.HJ_V633_SHEETS_MUTATION) {
@@ -286,14 +286,14 @@ async function test(name, fn) { await fn(); passed++; console.log('PASS stmtshee
     assert.equal(await apply([R]), 1);
     assert.deepEqual(quotes().map(q => [q.src, q.total]), [[C101, 510000]]);
     assert.deepEqual(warns, []);
-    // 요청 뒤에 원본이 바뀜(PC 파일 바이트 ≠ 봇 sha256) → hold · 넣지 않음 · 까닭 'stmt_review'
+    // 요청 뒤에 원본이 바뀜(PC 파일 바이트 ≠ 봇 sha256) → hold · 넣지 않음 · 까닭 'pc'(v634 — 예전 'stmt_review'. 원본 있는 PC 요청함은 📑 반영 열기를 원본으로 — heldfix-v634)
     const CHANGED = JSON.parse(JSON.stringify(GC[C101])); CHANGED[0].grid[7][7] = 170000; CHANGED[0].grid[7][6] = 85000; CHANGED[0].grid[8][7] = 520000;
     reset([fileRec(C101, CHANGED)], () => vm.runInContext("state.dirHandle={name:'만물',queryPermission:()=>Promise.resolve('granted')};", ctx));
     const R2 = req(botArgs(C101, GC[C101]));
     assert.equal(await apply([R2]), 0);
     assert.deepEqual([quotes(), done(), snaps.length], [[], [], 0]);
     assert.deepEqual(held()[R2.id] && [held()[R2.id].st, held()[R2.id].why, held()[R2.id].fix, held()[R2.id].dev],
-      ['hold', '원본이 요청 뒤에 바뀌었어요(카톡봇이 읽은 파일과 내용이 달라요) — 📑 반영에서 금액을 확인해 주세요', 'stmt_review', 'folder']);
+      ['hold', '원본이 요청 뒤에 바뀌었어요(카톡봇이 읽은 파일과 내용이 달라요) — 📑 반영에서 금액을 확인해 주세요', 'pc', 'folder']);
     // 봇 칸 ≠ 원본 칸(sha256 은 원본과 같음 — 봇 읽기가 갈라짐) → hold · console.warn
     reset([fileRec(C101, GC[C101])]);
     const ODD = JSON.parse(JSON.stringify(GC[C101])); ODD[0].grid[6][2] = '욕실 바닥 방수';

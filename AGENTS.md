@@ -3,6 +3,25 @@
 > 이 저장소에서 작업하는 모든 AI 에이전트(Codex·Claude)가 시작 전에 읽는 문서.
 > 2026-09-07 기준. 낡은 내용을 발견하면 **이 문서부터 고쳐라.**
 
+## 2026-11-30 v634 카톡 승인 '안 들어간 까닭'·내역서 반영 손질 — v633 교차 검토(Gemini 4 Neon)가 찾은 6가지
+
+v633(PR 246) 공개 뒤 대표가 Gemini 4 Neon(구독 · Antigravity CLI, 읽기 전용 plan 모드 — 대표가 직접 실행)에게 같은 변경을 검토시켰다. 지적 7개 중 6개가 코드로 확인됐고(Claude 가 v633 을 만들고 검토할 때 놓친 것) 이 판에서 고쳤다. 핀 `hyeonjang-v634-heldfix`.
+나머지 1개(봇 sha256 교차 시험에 -0.0·작은 음수·외톨이 서로게이트가 없다)는 헛짚음 — 봇 `xlsxgrid._num` 이 -0.0 을 정수 0 으로, `sheets_json` 이 `0<abs(c)<1e-4` 를 음수까지 막고, 외톨이 서로게이트는 sha256 이 달라 기다림(PC)으로 안전하게 떨어진다.
+- ① `hjStmtApplyHeldGuard`: 봇 칸으로 셈한 `same`(줄이 모두 이미 들어감)도 PC(dev folder)의 hold·fail 이 있으면 hold. 예전엔 폰이 처리로 표시해 PC 까닭을 지웠고, 카톡봇 `bot.py stmt_changed` 는 처리된(applied) 결재를 다시 올리지 않아 바뀐 내역서가 조용히 빠졌다. 원본으로 이미 넣은 이름(`F.applied` — via 없음)의 same 은 그대로 처리.
+- ② 📑 반영 열기: `hjStmtApplyRead` 의 `{bad}` 에 `fix`(원본 바뀜·봇 칸 ≠ 원본·목록 크기 다름 = `pc`, 못 읽음 = `none`)와 원본을 읽었으면 `orig`(지금 원본을 읽은 결과).
+  `hjStmtApplyPrep` hold 가 그 fix·orig 를 싣고, `hjStmtApplyFind` 의 miss 도 fix(목록에 없음 `pc` · 그 밖 `none`) — 예전엔 모두 `stmt_review` 라 PC 요청함 단추가 토스트만 되풀이했다.
+  요청함 카드(`kakaoCard`): fix `pc`·st hold·이 기기 셈(`__hjStmtPrepOf`)에 orig 가 있으면(= 원본 있는 PC) 📑 반영 열기 단추. `hjStmtApplyReview`: `!R.r&&R.orig` 면 토스트 '… — 지금 원본으로 열어요' + 원본으로 확인 창(대표가 금액을 보고 [반영]).
+  폰: 봇 칸(`via:'bot'`)인데 `opts.reqId` 의 적힌 까닭이 PC hold·fix `pc` 면 확인 창을 열지 않는다(낡은 봇 칸으로 넣으면 이름이 '이미 넣음'이 돼 바뀐 파일이 다시 안 들어감). PC 까닭이 `stmt_review`(현장 후보 여럿 등 — 봇 칸 = 원본)면 폰도 연다. clfix 가 `reqId:q.id` 를 넘긴다.
+  카톡봇 FIX_TEXT['pc'] 는 '만물 폴더가 연결된 PC 현장웹을 열어 두기' 그대로(원본이 바뀐 요청은 봇이 10분 안에 거두고 새 결재로 올리므로 오래 남지 않는다).
+- ③ `hjKakaoHeldSave` 50개 상한: 이미 적힌 id 를 먼저 남기고(그다음 새것부터), 바뀐 게 있는지는 자른 뒤 적힌 것과 견줘 정한다. 예전엔 51번째가 차례마다 새 at 으로 들어와 옛 것을 밀어내 1~5분마다 끝없이 저장했다(v633 ④ 검사는 한 번만 돌려 못 봄).
+- ④ `hjKakaoHeldShown`: 이 기기 셈에 까닭이 없어도 적힌 것이 `fail` 이면 그것을 보인다 — 넣다가 실패한 요청이 요청함에서 '저절로 들어가요'로 보였다.
+- ⑤ `hjKakaoHeldKeep`: 폰(nofolder)의 `tool`(옛 판이라 모르는 도구)·`fail`(기기마다 글이 다름)은 PC(folder)가 적은 것을 덮지 않는다(두 기기가 번갈아 덮어 저장이 이어지지 않게). `old` 는 예전처럼 덮음(어느 기기든 같은 사실).
+- ⑥ `hjStmtApplyRead`: 원본은 열었는데 `ensureXLSX` 만 실패하면 원본 바이트 sha256 이 요청과 같을 때만 봇 칸(같은 바이트에서 봇이 읽은 칸) — 다르면 hold fix `pc`. 예전엔 원본을 버리고 대조 없이 봇 칸으로 넣었다.
+- 검사: 새 `tests/heldfix-v634.unit.js` 6/6(변이 `HJ_V634_MUTATION` 10개 모두 실패 · `HJ_V634_BASELINE=5e07756`(v633) 은 ①에서 실패). 바뀐 기존 검사: `stmtsheets-v633` ⑤ PC 원본 바뀜의 fix `stmt_review`→`pc`, 변이 `guard-off` 앵커.
+  v633 변이 32개(kakaostatus 18 · stmtsheets 14)도 v634 코드에서 그대로 모두 실패.
+- 교차 검토 방법(다음 PR 도): 공개 저장소를 `Documents\neon\hyeonjang` 에 받아 `.ai/`(git 제외)에 변경분·`review_request.md` 를 두고, 대표가 터미널에서 `agy -p … --model gemini-4-neon-high --mode=plan` 을 직접 실행 → `.ai/review.md`.
+  **Claude 는 agy 를 실행하지 않는다**(Antigravity 소비자 약관 — 제3자 에이전트가 감싸 부르는 것 금지). 고객 자료·카톡봇 폴더·설정은 Neon 에 보내지 않는다. 큰 파일 주의: index.html(5.7MB)은 Neon 이 통째로 못 읽었고 AGENTS.md 는 규칙 파일로 앞 24KB 만 읽힌다.
+
 ## 2026-11-29 v633 📲 승인은 카톡 한 곳 · 📑 내역서 반영은 만물 폴더 없이도(카톡봇이 읽은 칸)
 
 대표 승인(11/29) — 카톡봇 v1.9.33(같은 날 공개)과 한 묶음. ① **대표 승인은 카톡 '승인 N' 한 곳**: 🤖 클로드 요청함은 카톡봇이 승인 도장을 찍은 요청에 ✓ 를 다시 묻지 않는다. ② **내역서 반영(stmt_apply)은 PC 만물 폴더 권한 없이도**: 카톡봇이 PC 에서 엑셀을 읽어 요청에 칸을 실어 보내면 폰 현장웹도 넣는다. 핀 `hyeonjang-v633-kakaostatus`.
