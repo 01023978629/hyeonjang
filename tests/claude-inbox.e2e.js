@@ -8,8 +8,9 @@
 
      ① 중계 미연결이면 아무 요청도 안 하고 이유를 말한다
      ② 요청 파일을 읽어 사람 말 라벨로 보여 준다
-     ③ [승인·적용]을 눌러도 상업 요청은 장부에 안 들어가며 정확히 수동 조치를 안내한다
-     ④ 상업 요청은 완료 처리하지 않아 다시 시도할 수 있다 (claudeDone 미기록)
+     ③ v633 드라이브 요청 파일의 요청은 ✓ 를 묻지 않는다(대표 승인은 카톡 '승인 N' 한 곳) — 도장 없는 요청은 '카톡 결재 없이 들어온 요청 — 넣지 않아요' + [치우기].
+        [✓ 승인·적용]은 링크·붙여넣기(?hjreq=) 요청에만 — 그 길에서도 상업 요청은 장부에 안 들어가며 정확히 수동 조치를 안내한다
+     ④ 상업 요청은 완료 처리하지 않아 다시 시도할 수 있다 (claudeDone 미기록) · [치우기]는 넣지 않고 처리로만
      ⑤ 모르는 도구·형식 오류는 실행하지 않고 건너뛴다 (임의 실행 금지)
      ⑥ 다른 상업 요청도 같은 unresolved 정책을 따른다
      ⑦ claudeDone 이 직렬화에 실려 기기끼리 공유된다
@@ -87,22 +88,26 @@ const REQ = {
     '⑤ 형식 오류·모르는 도구가 걸러지지 않았다: ' + JSON.stringify(fetched.ids));
   assert(fetched.bad === 2, '⑤ 걸러낸 사유가 기록되지 않는다: ' + fetched.bad);
 
-  // ③ 열기만 해서는 장부가 안 바뀐다
+  // ③ 열기만 해서는 장부가 안 바뀐다 · v633 드라이브 요청(도장 없음)에는 ✓ 가 없고 [치우기]만
   const opened = await page.evaluate(async () => {
     await claudeInboxView();
     await new Promise(r => setTimeout(r, 200));
     const root = document.getElementById('modalRoot');
-    return { orders: state.aptOrders.length, btns: root.querySelectorAll('.clai').length, txt: (root.textContent || '') };
+    return { orders: state.aptOrders.length, btns: root.querySelectorAll('.clai').length, skips: root.querySelectorAll('.clsk').length, clears: root.querySelectorAll('.clclr').length, txt: (root.textContent || '') };
   });
   assert(opened.orders === 0, '③ 열기만 했는데 장부에 들어갔다 — 승인 게이트가 없다');
-  assert(opened.btns === 3, '③ 승인 버튼 수가 안 맞다: ' + opened.btns);
+  assert(opened.btns === 0 && opened.skips === 0, '③ 드라이브 요청에 ✓·건너뛰기가 남았다(승인은 카톡 한 곳): ' + opened.btns + '/' + opened.skips);
+  assert(opened.clears === 3 && (opened.txt.match(/카톡 결재 없이 들어온 요청 — 넣지 않아요/g) || []).length === 3, '③ 도장 없는 요청 안내·[치우기] 수: ' + opened.clears);
   assert(/배관 교체/.test(opened.txt) && /선비마을3단지/.test(opened.txt), '② 사람 말 라벨이 아니다');
   // 거부 사실은 보여야 하지만(조용한 폐기 금지), 요청자가 준 문자열을 그대로 싣지는 않는다
   assert(!/rm_rf_everything/.test(opened.txt), '⑤ 모르는 도구 이름이 화면에 그대로 찍힌다 — 신뢰 UI 안 스푸핑 표면');
   assert(/거부된 요청/.test(opened.txt), '⑤ 거부 사실이 안 보인다 — 조용히 버려지면 감사 흔적이 없다');
 
-  // ③-2 상업 요청은 버튼을 눌러도 직접 적용하지 않고, 수동 승인으로 넘긴다.
-  const applied = await page.evaluate(async () => {
+  // ③-2 상업 요청은 (링크·붙여넣기의) 버튼을 눌러도 직접 적용하지 않고, 수동 승인으로 넘긴다.
+  const applied = await page.evaluate(async (reqJson) => {
+    await claudeInboxView(claudeReqDecode(reqJson));
+    await new Promise(r => setTimeout(r, 200));
+    if (document.getElementById('modalRoot').querySelectorAll('.clai').length !== 3) throw new Error('③-2 링크 요청의 ✓ 수가 3 이 아니다');
     await new Promise(r => setTimeout(r, 700));   // 오탭 방지 잠금이 풀릴 때까지
     let msg='';const oldToast=window.toast;window.toast=m=>{msg=String(m||'');};
     const btn=document.getElementById('modalRoot').querySelectorAll('.clai')[0];
@@ -112,7 +117,7 @@ const REQ = {
     const o = state.aptOrders.find(x => x.unit === '315동 1401호');
     return { n: state.aptOrders.length, found:!!o, done: (state.claudeDone || []).slice(),
       msg,disabled:btn.disabled,text:btn.textContent };
-  });
+  }, JSON.stringify(REQ));
   assert(applied.n === 0 && !applied.found, '③ 클로드 상업 요청이 장부에 직접 들어갔다: ' + JSON.stringify(applied));
   assert(applied.msg === '상업 승인 필요 — 아파트 오더 화면에서 대표가 직접 등록하세요',
     '③ 수동 조치 안내가 정확하지 않다: '+applied.msg);
@@ -127,9 +132,9 @@ const REQ = {
   assert(again.ids.indexOf('r1') >= 0, '④ unresolved 요청이 사라졌다 — 대표가 다시 처리할 수 없다');
   assert(again.orders === 0, '④ unresolved 재조회 중 장부가 변경됐다: ' + again.orders);
 
-  // ⑥ 다른 상업 요청도 값에 관계없이 같은 수동 승인 경로로 남는다.
-  const neg = await page.evaluate(async () => {
-    await claudeInboxView();
+  // ⑥ 다른 상업 요청도 값에 관계없이 같은 수동 승인 경로로 남는다(링크·붙여넣기 ✓).
+  const neg = await page.evaluate(async (reqJson) => {
+    await claudeInboxView(claudeReqDecode(reqJson));
     await new Promise(r => setTimeout(r, 250));
     const root = document.getElementById('modalRoot');
     await new Promise(r => setTimeout(r, 700));   // 오탭 방지 잠금이 풀릴 때까지
@@ -139,11 +144,27 @@ const REQ = {
     await new Promise(r => setTimeout(r, 500));
     window.toast = rt;
     return { msg, orders: state.aptOrders.length, done: (state.claudeDone || []).indexOf('neg1') };
-  });
+  }, JSON.stringify(REQ));
   assert(neg.msg === '상업 승인 필요 — 아파트 오더 화면에서 대표가 직접 등록하세요',
     '⑥ 상업 요청 안내가 일관되지 않다: ' + neg.msg);
   assert(neg.orders === 0, '⑥ 상업 요청이 장부에 들어갔다');
   assert(neg.done < 0, '⑥ 실패했는데 처리 완료로 표시됐다 — 고칠 기회가 사라진다');
+
+  // ④-2 v633 드라이브 요청의 [치우기] — 넣지 않고 처리로만(다시 안 보임)
+  const cleared = await page.evaluate(async () => {
+    await claudeInboxView();
+    await new Promise(r => setTimeout(r, 250));
+    await new Promise(r => setTimeout(r, 700));   // 오탭 방지 잠금이 풀릴 때까지
+    const b = document.getElementById('modalRoot').querySelectorAll('.clclr')[1];   // r2
+    b.click();
+    await new Promise(r => setTimeout(r, 500));
+    const left = document.getElementById('modalRoot').querySelectorAll('.clclr').length;
+    const done = (state.claudeDone || []).slice();
+    state.claudeDone = state.claudeDone.filter(x => x !== 'r2');
+    return { done, left, orders: state.aptOrders.length };
+  });
+  assert(cleared.done.indexOf('r2') >= 0 && cleared.done.indexOf('r1') < 0, '④-2 [치우기]가 그 요청만 처리로 표시하지 않았다: ' + JSON.stringify(cleared.done));
+  assert(cleared.left === 2 && cleared.orders === 0, '④-2 [치우기] 뒤 남은 요청·장부: ' + JSON.stringify(cleared));
 
   // ⑦ 완료된 비상업 요청 이력의 기존 직렬화 호환은 유지한다.
   const ser = await page.evaluate(() => {
@@ -163,8 +184,8 @@ const REQ = {
 
   console.log('PASS  ① 중계 미연결 — 요청 0회 + 이유 설명');
   console.log('PASS  ② 요청 파일 읽기 + 사람 말 라벨');
-  console.log('PASS  ③ 상업 요청은 장부 무변경 + 정확한 수동 조치 안내');
-  console.log('PASS  ④ unresolved 요청은 claudeDone 미기록 + 재시도 가능');
+  console.log('PASS  ③ 드라이브 요청은 ✓ 없음([치우기]) · 링크 ✓ 의 상업 요청은 장부 무변경 + 정확한 수동 조치 안내');
+  console.log('PASS  ④ unresolved 요청은 claudeDone 미기록 + 재시도 가능 · [치우기]는 처리로만');
   console.log('PASS  ⑤ 모르는 도구·형식 오류 차단');
   console.log('PASS  ⑥ 상업 요청 unresolved 정책 일관성');
   console.log('PASS  ⑦ claudeDone 직렬화 왕복');

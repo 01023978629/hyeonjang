@@ -9,7 +9,7 @@
    ⑤ 같은 파일 요청 둘(한 묶음)은 한 번만 · 이미 넣은 내역서는 원본 없는 기기에서도 처리로만 · 같은 줄의 사본 파일도 이미 (SAME)
    ⑥ 다른 문 그대로 — 링크·붙여넣기·도장 없음·Claude·7일·카톡봇 id 아님·직원·체험 (GATE)
    ⑦ AI 비서 — 늘 확인(⚡자동이어도) · 미리보기(파일·받는 분·작성일·합계·줄·현장 · 전화번호 가림) · 애매하면 throw · 기존 견적 집계 제외 안 함 · 답 줄 (AI)
-   ⑧ 요청함 ✓ — 저절로 넣지 않고 📑 확인 창을 연다(그 창의 [반영] 뒤에야 처리로) · 원본이 없으면 요청이 남음 · 이미 넣은 내역서는 처리로 (MANUAL)
+   ⑧ 요청함 ✓(v633 부터 링크·붙여넣기만 — 드라이브의 카톡 승인 요청은 ✓ 없이 '📑 반영 열기', stmtsheets-v633·kakaostatus-v633 검사) — 저절로 넣지 않고 📑 확인 창을 연다(그 창의 [반영] 뒤에야 처리로) · 원본이 없으면 요청이 남음 · 이미 넣은 내역서는 처리로 (MANUAL)
    브라우저 없이 돈다: index.html 앱 스크립트를 통째로 VM 에 올려(noteauto-v630.unit.js 와 같은 틀) 진짜 hjKakaoAutoTick·hjKakaoAutoApply·aiToolRun·claudeInboxView·
    hjStmtReview 를 부른다. 엑셀 라이브러리는 가짜(XLSX.read 가 JSON 격자를 돌려줌 — stmtimport-v526.e2e 와 같음), 중계는 가짜 relayCall.
    실제 고객·주소·내역서 없음 — 현장·거래처·파일 이름은 모두 가짜.
@@ -349,7 +349,7 @@ async function test(name, fn) { await fn(); passed++; console.log('PASS stmtappl
     ctx.document = new Proxy({}, { get: (t, k) => (k === 'getElementById' ? (id => (id === 'modalRoot' ? fakeRoot : anyDoc.getElementById(id))) : anyDoc[k]) });
     const openInbox = async (reqs) => {
       claiBtns = reqs.map((q, i) => ({ dataset: { i: String(i) }, disabled: false, textContent: '✓ 승인·적용' }));
-      ctx.__preset = { ok: true, via: 'drive', requests: reqs, bad: [], total: reqs.length };
+      ctx.__preset = { ok: true, via: 'link', requests: reqs, bad: [], total: reqs.length };   // v633 ✓ 는 링크·붙여넣기 요청에만 남았다
       assert.deepEqual(await runA('return await claudeInboxView(__preset);'), { 요청: reqs.length });
       return modals[modals.length - 1];
     };

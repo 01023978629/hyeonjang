@@ -9,7 +9,8 @@
      ② 390px 폰 — 단추 44px · 가로 넘침 없음 · 어두운 화면에서도 어두운 바탕·밝은 글자
      ③ 다시 그리기·앱 다시 보기(visibilitychange)는 30분 안이라 중계 요청 0
      ④ [요청함 열기] → 🤖 클로드 요청함에 그 요청들(다시 받지 않음 · 링크 경고 없음) · 열기만으로는 장부 무변경
-     ⑤ [✓ 승인·적용] 하나 → 현장이 생기고 첫 화면 줄은 3건으로
+        v633 — 카톡 도장 없는 드라이브 요청이라 ✓ 없이 '카톡 결재 없이 들어온 요청 — 넣지 않아요' + [치우기](대표 승인은 카톡 '승인 N' 한 곳 · kakaostatus-v633.unit)
+     ⑤ [치우기] 하나 → 넣지 않고(현장 안 생김) 처리로만 · 첫 화면 줄은 3건으로
      ⑥ [✕] → 숨김(다시 그려도) · 새 요청이 오면(30분 뒤 앱 다시 보기) 다시 4건
      ⑦ 서버 미연결이면 요청 0 · 중계 오류는 조용히(토스트·창 없음)
      ⑧ pageerror 0
@@ -115,11 +116,13 @@ const REQ = { requests: [
 
   // ④ [요청함 열기] → 🤖 클로드 요청함
   await page.locator('[data-claude-inbox-open]').click();
-  await page.waitForFunction(() => document.querySelectorAll('#modalRoot .clai').length === 4);
+  await page.waitForFunction(() => document.querySelectorAll('#modalRoot .clclr').length === 4);
   const open = await page.evaluate(() => {
     const root = document.getElementById('modalRoot');
-    return { title: (root.querySelector('.modal h3, .modal .mh, .modal header') || root).textContent, txt: root.textContent, calls: window.__calls.length, projects: state.projects.length };
+    return { title: (root.querySelector('.modal h3, .modal .mh, .modal header') || root).textContent, txt: root.textContent, calls: window.__calls.length, projects: state.projects.length,
+      checks: root.querySelectorAll('.clai,.clsk').length };
   });
+  assert(open.checks === 0 && /카톡 결재 없이 들어온 요청 — 넣지 않아요/.test(open.txt), '④ v633 드라이브 요청에 ✓·건너뛰기가 남았다: ' + open.checks);
   assert(/🤖 클로드 요청함/.test(open.txt), '④ 요청함이 안 열렸다');
   assert(/가상하이츠 305동 602호/.test(open.txt) && /가상상가 1층/.test(open.txt), '④ 요청이 안 보인다');
   assert(!/이미 처리한/.test(open.txt), '④ 처리한 요청이 다시 보인다');
@@ -127,19 +130,19 @@ const REQ = { requests: [
   assert(open.calls === 2, '④ 열 때 다시 받았다(받은 결과를 쓰지 않음): ' + open.calls);
   assert(open.projects === 1, '④ 열기만 했는데 장부가 바뀌었다');
 
-  // ⑤ 하나 승인 → 현장 생김 · 첫 화면 줄 3건
+  // ⑤ [치우기] 하나 → 넣지 않고 처리로만 · 첫 화면 줄 3건
   const ap = await page.evaluate(async () => {
     await new Promise(r => setTimeout(r, 700));   // 오탭 방지 잠금이 풀릴 때까지
-    document.querySelectorAll('#modalRoot .clai')[0].click();
-    const t0 = Date.now(); while (Date.now() - t0 < 5000 && document.querySelectorAll('#modalRoot .clai').length !== 3) await new Promise(r => setTimeout(r, 50));
-    const left = document.querySelectorAll('#modalRoot .clai').length;
+    document.querySelectorAll('#modalRoot .clclr')[0].click();
+    const t0 = Date.now(); while (Date.now() - t0 < 5000 && document.querySelectorAll('#modalRoot .clclr').length !== 3) await new Promise(r => setTimeout(r, 50));
+    const left = document.querySelectorAll('#modalRoot .clclr').length;
     closeModal();
     await new Promise(r => setTimeout(r, 200));
     const n = document.querySelector('[data-claude-inbox-notice]');
     return { left, projects: state.projects.map(p => p.name), done: state.claudeDone.slice(), text: n ? n.innerText : '', calls: window.__calls.length };
   });
-  assert(ap.left === 3, '⑤ 승인 뒤 남은 요청이 3건이 아니다: ' + ap.left);
-  assert(ap.projects.includes('가상하이츠 305동 602호'), '⑤ 승인했는데 현장이 안 생겼다: ' + JSON.stringify(ap.projects));
+  assert(ap.left === 3, '⑤ 치운 뒤 남은 요청이 3건이 아니다: ' + ap.left);
+  assert(!ap.projects.includes('가상하이츠 305동 602호'), '⑤ 카톡 결재 없는 요청인데 현장이 생겼다: ' + JSON.stringify(ap.projects));
   assert(ap.done.includes('kb-20261120-091500-1'), '⑤ 처리 기록(claudeDone) 없음');
   assert(/요청 3건이 승인을 기다려요/.test(ap.text) && !/가상하이츠/.test(ap.text), '⑤ 첫 화면 줄이 줄지 않았다: ' + ap.text);
   assert(ap.calls === 2, '⑤ 승인 중 중계를 다시 불렀다: ' + ap.calls);
@@ -191,7 +194,7 @@ const REQ = { requests: [
   console.log('PASS  ② 390px 44px · 가로 넘침 없음 · 어두운 화면');
   console.log('PASS  ③ 30분 안 다시 그리기·앱 다시 보기 요청 0');
   console.log('PASS  ④ [요청함 열기] → 🤖 클로드 요청함(다시 받지 않음 · 링크 경고 없음)');
-  console.log('PASS  ⑤ 승인 하나 → 현장 생김 · 줄 3건');
+  console.log('PASS  ⑤ [치우기] 하나 → 현장 안 생김 · 처리로만 · 줄 3건');
   console.log('PASS  ⑥ [✕] 숨김 · 새 요청이 오면 다시');
   console.log('PASS  ⑦ 서버 미연결 요청 0 · 오류는 조용히');
   console.log('PASS  ⑧ pageerror 0');

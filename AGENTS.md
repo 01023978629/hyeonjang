@@ -3,6 +3,32 @@
 > 이 저장소에서 작업하는 모든 AI 에이전트(Codex·Claude)가 시작 전에 읽는 문서.
 > 2026-09-07 기준. 낡은 내용을 발견하면 **이 문서부터 고쳐라.**
 
+## 2026-11-29 v633 📲 승인은 카톡 한 곳 · 📑 내역서 반영은 만물 폴더 없이도(카톡봇이 읽은 칸)
+
+대표 승인(11/29) — 카톡봇 v1.9.33(같은 날 공개)과 한 묶음. ① **대표 승인은 카톡 '승인 N' 한 곳**: 🤖 클로드 요청함은 카톡봇이 승인 도장을 찍은 요청에 ✓ 를 다시 묻지 않는다. ② **내역서 반영(stmt_apply)은 PC 만물 폴더 권한 없이도**: 카톡봇이 PC 에서 엑셀을 읽어 요청에 칸을 실어 보내면 폰 현장웹도 넣는다. 핀 `hyeonjang-v633-kakaostatus`.
+- 카톡 승인 요청 = 드라이브 요청 파일의 요청 중 id `kb-…` · `approved.via` 가 `HJ_KAKAO_AUTO_VIA`(kakao·옛 manager — 그대로) (`hjKakaoStamped`). 요청함(`claudeInboxView`, 링크가 아닌 결과 `r.via!=='link'`)은
+  카톡 승인 요청이면 '📲 카톡에서 승인됨 · 저절로 들어가요' 또는 '⏸ 안 들어간 까닭: …' + 고치는 단추 하나(`.clfix` — 📑 반영 열기 `stmt_review` · 📁 만물 폴더 권한 허용 `folder`(누른 자리에서 requestPermission → 연결 안 됐으면 `setMountedDirectory`+`scanDir` → 다시 읽어 `hjKakaoAutoApply`) · 새로고침 `reload`) 또는 글(`HJ_KAKAO_FIX_TEXT`).
+  도장 없는 드라이브 요청은 '카톡 결재 없이 들어온 요청 — 넣지 않아요' + [치우기](`.clclr` — claudeDone 만). **링크·붙여넣기(?hjreq=)는 예전 그대로 [✓ 승인·적용]·[건너뛰기]**(대표가 직접 붙여 넣은 것). 취소는 카톡 '거절 N'(봇이 파일에서 뺀다).
+  카톡 승인인데 이 현장웹이 모르는 도구(새 봇 도구)는 `claudeInboxFetch` 가 `r.unknown` 으로 남겨 '⏸ … 새로고침' 줄로 보인다.
+- 안 들어간 까닭 → `state.aiOps.claudeHeld = {요청 id: {st, why, fix, at, dev}}` — 카톡봇 `mmbot/sites.py held_of`·`approvals.FIX_TEXT` 가 읽어 카톡 글에 '까닭 → 고치는 법'을 붙인다(열쇠를 바꾸면 봇도 같이).
+  st `wait`(원본·사진·시계)·`hold`(애매함)·`fail`(넣다가 실패)·`old`(승인 7일 지남 → `reapprove`)·`tool`(이 현장웹이 저절로 못 넣는 도구 → `reload`) · fix `stmt_review`·`folder`·`pc`·`photos`·`reload`·`name`·`reapprove`·`none` · why 는 `hjStmtApplyMask`·120자 · dev `folder`(만물 폴더 핸들 — `state.dirHandle` 또는 기억한 `lastDir`)·`nofolder`.
+  내역서 wait 의 fix: 폴더 핸들이 있는데 연결 안 됐거나 read 권한이 없으면 `folder`, 아니면 `pc` · 오래된 창이면 `reload`. 계산은 `hjKakaoHeldPlan`(읽기만 — 요청함 화면도 같은 셈) · 적기는 `hjKakaoAutoApply` 끝의 `hjKakaoHeldSave` 만.
+  **맨 위 키를 새로 만들지 않는다**(유료 저장 경로가 `PAID_SERIALIZED_STATE_KEYS` 정확 목록을 본다) — aiOps 가 없으면 `{enabled:false, claudeHeld:{}}`(운영 루프를 켜지 않음), 적을 것이 없으면 만들지 않음.
+  합치기 `hjKakaoHeldKeep`: 폰(nofolder) wait 는 hold·fail·PC wait 를 안 덮고, 폰이 봇 칸으로 셈한 hold 도 PC(folder) hold·fail 은 안 덮는다(두 기기가 번갈아 덮어 저장이 이어지지 않게) · st·why·fix 가 같으면 안 적음(at 도 그대로 — 1~5분 깨우기에 저장 없음) ·
+  처리한 id·요청 파일에서 빠진 id 는 받기에 성공한 차례에 지움 · 50개(새것부터) · 한 번에 넣는 10건을 넘은 요청은 안 적음(다음 차례) · 넣다가 실패하면 `fail`(내역서는 fix `stmt_review`).
+- 첫 화면 줄(`hjClaudeInboxNoticeData`·`Inner`): 알림 요약에 `s:1`(카톡 승인) — 곧 저절로 들어갈 카톡 승인 요청은 줄에 안 그림 · 까닭이 적힌 것은 '📲 카톡에서 승인한 요청 N건이 아직 안 들어갔어요' + [까닭 보기] · '승인을 기다려요' 는 도장 없는 요청만(`plain`). `n` 은 예전처럼 대기 요청 모두. ✕ 는 보이던 것만 숨김.
+- 내역서 칸(`args.sheets`): 봇 args `{file, sha256, size, mtime, sheets:[{name,grid}], sheetsSha256, reader}` · 못 실으면 `{file, noSheets}` · 봇 설정 `stmtGrids` 가 꺼져 있으면 `{file}` 뿐(예전 길 — 원본이 있는 PC).
+  `hjStmtArgSheets` 가 확인: 카톡 승인 요청의 args 만(`__hjStmtTrustedArgs` — 링크·붙여넣기·AI 비서 인자의 칸은 무시) · `reader === HJ_STMT_GRID_READER`('mmbot-xlsxgrid/sheetjs-'+`HJ_STMT_SHEETJS`) 이고 `_CDN.xlsx` 가 그 판 ·
+  sha256 64자 · 시트 1~20 · 행 5000·열 200 · 셀은 글자·유한 수·참거짓·null · JSON 256KB · `sheetsSha256 === documentHash(UTF-8 JSON.stringify(sheets))`(봇 파이썬 json.dumps(ensure_ascii=False, separators) 와 같은 글 — 검사가 봇이 만든 값으로 확인).
+  `hjStmtReadFile` = `hjStmtReadSheets`(칸) + `hjStmtParse`(같은 결과). `hjStmtApplyRead(f,a)`: 원본을 열면 원본이 정본 — args sha256 과 다르면 hold '원본이 요청 뒤에 바뀌었어요', 봇 칸과 다르면 hold(+console.warn) · 원본이 없으면 봇 칸(`via:'bot'` — 목록의 같은 이름 파일 크기가 다르면 hold) · 둘 다 없으면 wait(까닭에 noSheets·칸 문제).
+  `hjStmtApplyFind`: 이 기기 목록에 없어도 카톡 승인 요청에 칸이 있으면 `{f:null}`(양식 이름 제외) · 이미 넣은 이름·같은 이름 둘은 그대로. 저절로 넣는 규칙(`hjStmtApplyPlan` why — 이미 있는 현장만·금액 바꾸기 없음·경고 없음·합계 줄·안전판 먼저)은 그대로.
+  `hjStmtApplyHeldGuard`: 봇 칸으로 넣으려는 기기는 PC(dev folder)가 그 요청에 hold·fail 을 적어 두었으면 저절로 넣지 않는다(PC 가 원본과 견줘 바뀐 것을 찾은 경우). 미리보기에 '카톡봇이 읽은 내용으로 넣어요'.
+- SheetJS 판을 올리면 **봇 `mmbot/xlsxgrid.py` SHEETJS·읽기 규칙도 같이** — 안 그러면 reader 가 달라 칸을 안 쓰고 PC 원본을 기다린다(`tests/stmtsheets-v633.unit.js` ①이 판 셋·읽기 옵션을 핀으로 본다).
+- 검사: 새 `tests/kakaostatus-v633.unit.js` 8/8(변이 `HJ_V633_KAKAO_MUTATION` 18개 모두 실패) · `tests/stmtsheets-v633.unit.js` 9/9(변이 `HJ_V633_SHEETS_MUTATION` 14개 모두 실패 — 봇 파이썬이 만든 args·진짜 SheetJS 칸·이스케이프 sha256 교차 · C 회귀 공사내역서 두 장).
+  기존 카톡 자동 반영·요청함 검사(v614·v617~v621·v624·v625·v630~v632)의 변이 190개도 v633 코드에서 그대로 모두 실패.
+  시험 자료 `tests/fixtures/stmtgrid-v633/`(합성 — 카톡봇 시험 엑셀 3개·진짜 SheetJS 칸·봇 args·봇이 만든 공사내역서 칸(공급자 칸 가짜)). 바뀐 기존 검사: stmtapply-v631 ⑧(✓ 는 링크 요청에서) · claude-inbox.e2e(드라이브 ✓ 없음·[치우기], 상업 ✓ 는 링크) · claudeinbox-notice-v614.e2e ④⑤([치우기]).
+- 안 한 것: 넣은 견적에 `stmt.sha256` 남기기(같은 이름 다른 내용 알아보기) · `mark_schedule_skipped` · 문의 경로(leadSrc·협력사) · stmt_apply 의 data(내용 직접) — 따로.
+
 ## 2026-11-29 v632 📑 공사내역서(고객에게 직접 내는 내역서)도 작업내역서만큼 알아보기
 
 대표 요청(11/28~29) "공사 내역서를 반영에 더 잘 인식 되게해줘". 공사내역서 = 제목 '공 사 내 역 서' · 수신 '귀하'(이름 없음) · 현장명('단지 동 호') · 공사일자(줄 모두 같은 날) · 작성일자 · 표 `순번|공정|항목|규격/비고|단위|수량|단가|금액` · '합 계 (금액 합계)' · 오른쪽 공급자 칸. v631 까지 줄·합계·날짜·현장은 맞았지만 문서가 늘 '작업내역서', 받는 분이 비어(📑 장부·카톡봇 수금 '거래처 미기재') 들어갔다. 핀 `hyeonjang-v632-gongsastmt`.
