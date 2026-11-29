@@ -25,6 +25,7 @@
   `hjStmtApplyHeldGuard`: 봇 칸으로 넣으려는 기기는 PC(dev folder)가 그 요청에 hold·fail 을 적어 두었으면 저절로 넣지 않는다(PC 가 원본과 견줘 바뀐 것을 찾은 경우). 미리보기에 '카톡봇이 읽은 내용으로 넣어요'.
 - SheetJS 판을 올리면 **봇 `mmbot/xlsxgrid.py` SHEETJS·읽기 규칙도 같이** — 안 그러면 reader 가 달라 칸을 안 쓰고 PC 원본을 기다린다(`tests/stmtsheets-v633.unit.js` ①이 판 셋·읽기 옵션을 핀으로 본다).
 - 검사: 새 `tests/kakaostatus-v633.unit.js` 8/8(변이 `HJ_V633_KAKAO_MUTATION` 18개 모두 실패) · `tests/stmtsheets-v633.unit.js` 9/9(변이 `HJ_V633_SHEETS_MUTATION` 14개 모두 실패 — 봇 파이썬이 만든 args·진짜 SheetJS 칸·이스케이프 sha256 교차 · C 회귀 공사내역서 두 장).
+  기존 카톡 자동 반영·요청함 검사(v614·v617~v621·v624·v625·v630~v632)의 변이 190개도 v633 코드에서 그대로 모두 실패.
   시험 자료 `tests/fixtures/stmtgrid-v633/`(합성 — 카톡봇 시험 엑셀 3개·진짜 SheetJS 칸·봇 args·봇이 만든 공사내역서 칸(공급자 칸 가짜)). 바뀐 기존 검사: stmtapply-v631 ⑧(✓ 는 링크 요청에서) · claude-inbox.e2e(드라이브 ✓ 없음·[치우기], 상업 ✓ 는 링크) · claudeinbox-notice-v614.e2e ④⑤([치우기]).
 - 안 한 것: 넣은 견적에 `stmt.sha256` 남기기(같은 이름 다른 내용 알아보기) · `mark_schedule_skipped` · 문의 경로(leadSrc·협력사) · stmt_apply 의 data(내용 직접) — 따로.
 
