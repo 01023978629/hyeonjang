@@ -43,7 +43,8 @@ function assert(cond, msg) { if (!cond) throw new Error('assert: ' + msg); }
     state.files = [ph('a1', '철거', '2026-10-01T01:00:00Z'), ph('a2', '타일', '2026-10-05T01:00:00Z')];
     state.schedule = [
       Object.assign(newSchedule(), { title: '도배 (2일차 시작)', date: '2026-10-07', time: '09:00', project: '대전', report: { progress: '완료', done: '도배 마감', filledAt: '2026-10-07T09:00:00Z' } }),
-      Object.assign(newSchedule(), { title: '마감·청소', date: '2026-12-01', time: '09:00', project: '대전' })
+      // 아직 안 한 공정 — 날짜는 늘 앞으로 30일(예전엔 '2026-12-01' 고정이라 그날 '진행 중'으로 세어 떨어졌다, 12/1 v636)
+      Object.assign(newSchedule(), { title: '마감·청소', date: localDate(new Date(Date.now() + 30 * 86400000)), time: '09:00', project: '대전' })
     ];
     try { closeModal(); } catch (e) {}
     render();

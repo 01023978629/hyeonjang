@@ -80,7 +80,7 @@ const numbers = (page, PYM) => page.evaluate(PYM => {
   const S = hjSalesEntries(), m = collectQuotesByMonth()[PYM] || { count: 0, total: 0 }, v = vatReportData(PYM, PYM), t = revenueTrendData(3).rows.find(r => r.ym === PYM) || {};
   const pj = n => { const s = projStats(n); return { est: s.est, bill: s.bill, due: s.due, sales: s.sales, salesSupply: s.salesSupply }; };
   return { n: S.length, total: S.reduce((a, r) => a + r.amount, 0), stmtOnly: S.every(r => !!(r.file && r.file._stmt)), month: m.total, monthN: m.count, closing: monthlyClosingData(PYM).total,
-    vat: v.salesSupply + v.salesVat, vatN: v.salesCount, trend: t.est, issue: hjTaxIssueSales(PYM + '-01', PYM + '-31').reduce((a, r) => a + Number(r.amount), 0), A: pj('가온'), B: pj('나래') };
+    vat: v.salesSupply + v.salesVat, vatN: v.salesCount, trend: t.est, issue: hjTaxIssueSales(PYM, PYM).reduce((a, r) => a + Number(r.amount), 0), A: pj('가온'), B: pj('나래') };
 }, PYM);
 
 (async () => {

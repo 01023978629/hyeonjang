@@ -41,6 +41,8 @@ let browser;
     ];
     const ym = localDate().slice(0, 7);
     window.__ym = ym;
+    // 지난달은 오늘에서 센다(예전엔 '2026-06' 고정 — 12월이 되자 6개월 표 밖으로 나가 떨어졌다, 12/1 v636).
+    const pm = (() => { const d = new Date(ym + '-01T00:00:00'); d.setMonth(d.getMonth() - 1); return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0'); })();
     const mkApproved=(id,scope,amount)=>({commercialGateVersion:1,
       commercialTerms:{workKind:'repair',scope,exclusions:[],vatMode:'excluded',quotedAmount:amount,validUntil:'2027-12-31',scheduleWindow:'협의 후 방문'},
       commercialApproval:{receiptId:'receipt_'+id,subjectType:'aptOrder',subjectId:id,approvedTermsSha256:'a'.repeat(64),approvalEvidenceType:'message-export-file',approvalEvidenceFileId:'DRIVEFILE1234567890',approvalEvidenceSha256:'b'.repeat(64),approvedAt:'2026-08-31T09:00:00+09:00',approvedByRole:'management-office',issuedAt:'2026-08-31T09:00:01+09:00',receiptHmac:'c'.repeat(64)}});
@@ -50,8 +52,8 @@ let browser;
       { id: 'a-bad', officeId: 'of1', unit: '103동 1206호', text: '날짜 확인', amount: 60000, date: localDate(), status: 'recv', doneAt: '',...mkApproved('a-bad','날짜 확인',60000) },
       { id: 'a2', officeId: 'of1', unit: '105동 202호', text: '문 경첩', amount: 50000, date: localDate(), status: 'paid', doneAt: ym + '-05' },
       { id: 'a3', officeId: 'of1', unit: '지하주차장', text: '도장 보수', amount: 300000, date: localDate(), status: 'billed', doneAt: ym + '-10' },
-      { id: 'a4', officeId: 'of1', unit: '101동 101호', text: '지난달 작업', amount: 999000, date: '2026-06-01', status: 'paid', doneAt: '2026-06-15' },
-      { id: 'a5', officeId: 'of1', unit: '104동 404호', text: '지난달 접수, 이달 완료', amount: 44000, date: '2026-07-20', status: 'billed', doneAt: ym + '-01' },
+      { id: 'a4', officeId: 'of1', unit: '101동 101호', text: '지난달 작업', amount: 999000, date: pm + '-01', status: 'paid', doneAt: pm + '-15' },
+      { id: 'a5', officeId: 'of1', unit: '104동 404호', text: '지난달 접수, 이달 완료', amount: 44000, date: pm + '-20', status: 'billed', doneAt: ym + '-01' },
       { id: 'b1', officeId: 'of2', unit: '1동 1호', text: '다른 단지 작업', amount: 700000, date: localDate(), status: 'billed', doneAt: ym + '-11' }
     ];
     state.schedule = []; state.payLog = [];

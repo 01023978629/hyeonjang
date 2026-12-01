@@ -4071,7 +4071,7 @@ function openBrowserGuide(){
    화면에 '2026-07-30' 을 띄우고 있었다. 번호가 틀리면 "지금 몇 번이세요?"
    로 시작하는 원격 확인이 통째로 무너진다(틀린 답을 믿고 엉뚱한 데를 판다).
    tests/version-sync.check.js 가 두 값을 대조해 어긋나면 실패시킨다. */
-const APP_BUILD='hyeonjang-v635-stmtsha';
+const APP_BUILD='hyeonjang-v636-memocolon';
 const APP_VER_SHORT=APP_BUILD.replace(/^hyeonjang-/,'');
 
 /* 폰이 지금 무엇을 들고 있는지 세 군데를 따로 본다 — 셋이 갈릴 수 있고,
@@ -57536,6 +57536,7 @@ const WEB_WORK_LABEL_MAP=Object.freeze({
   '신청 진입점':'discardCta','UTM Source':'discardUtmSource','UTM Medium':'discardUtmMedium','UTM Campaign':'discardUtmCampaign'
 });
 const WEB_WORK_FIELD_ORDER=['name','phone','space','symptoms','scope','budgetTime','design','estimate','reference','memo','simSpec','lookSpec','complexName','officeContactName','region','pilotInterest','desiredStart','inquiryPurpose','preferredSchedule','bookingStatus','intakeSource','privacyConsent'];
+const WEB_WORK_MAIL_TAIL_RE=/^판정\(승인·보류·거절\)은 접수함에서:/;   // v636 만물 접수함 새 문의 알림 메일(leadPureNotifyMail_)의 꼬리 줄
 let __webWorkDraft=null,__webWorkRegistering=false,__webWorkGeneration=0;
 
 function webWorkInvalid(message){
@@ -57592,10 +57593,23 @@ function webWorkParse(text){
   const lines=text.replace(/\r\n?/g,'\n').split('\n'),first=lines.findIndex(function(line){return line.trim()!=='';});
   if(first<0||lines[first].trim()!=='[만물인테리어 상담 신청]')throw webWorkInvalid('맨 첫 줄의 [만물인테리어 상담 신청] 표제를 확인해 주세요.');
   if(lines.slice(0,first).some(function(line){return line.trim()!=='';}))throw webWorkInvalid('표제 앞에는 다른 내용을 넣을 수 없습니다.');
-  const fields={},seen=new Set();let lastKey='',continuations=0,nonblank=0;
+  const fields={},seen=new Set();let lastKey='',continuations=0,nonblank=0,lastLine=-1;
+  for(let index=lines.length-1;index>first;index--)if(lines[index].trim()){lastLine=index;break;}
   for(let index=first+1;index<lines.length;index++){
     const line=lines[index].trim();if(!line)continue;
+    // v636 메모(문의 내용)는 만물웹 상담 글의 맨 끝 칸 — 그 뒤 줄은 '방문: 오전'처럼 콜론이 있어도 손님이 쓴 메모다(예전엔 모르는 라벨로 보고 문의를 통째로 거부했다).
+    //      맨 끝 '접수번호:' 한 줄(접수함이 붙임)만 따로 읽고, 새 문의 알림 메일을 통째로 붙여 넣었을 때의 꼬리('판정(승인·보류·거절)은 접수함에서:' 부터)는 버린다.
+    if(lastKey==='memo'){
+      if(WEB_WORK_MAIL_TAIL_RE.test(line))break;
+      const receipt=index===lastLine&&!seen.has('receiptNo')?line.match(/^접수번호:\s*(.+)$/):null;   // 형식(LD-날짜-순번)은 아래에서 예전처럼 검사 — 틀리면 거부
+      if(receipt){fields.receiptNo=webWorkSafeText(receipt[1],WEB_WORK_FIELD_LIMITS.receiptNo,false);seen.add('receiptNo');lastKey='receiptNo';continue;}
+      fields.memo=webWorkSafeText((fields.memo?fields.memo+'\n':'')+line,WEB_WORK_FIELD_LIMITS.memo,true);continue;
+    }
     nonblank++;if(nonblank>40)throw webWorkInvalid('상담 항목 수가 허용 범위를 넘었습니다.');
+    if(/^(?:메모|문의 내용):$/.test(line)){   // v636 메모가 줄바꿈으로 시작하면 '메모:' 뒤가 비어 있다 — 다음 줄부터 메모
+      if(seen.has('memo'))throw webWorkInvalid(line.slice(0,-1)+' 항목이 중복되었습니다.');
+      seen.add('memo');lastKey='memo';fields.memo='';continue;
+    }
     if(line.startsWith('[우리집 사양서]')){
       if(seen.has('simSpec'))throw webWorkInvalid('우리집 사양서 항목이 중복되었습니다.');
       const value=line.slice('[우리집 사양서]'.length).trim();fields.simSpec=webWorkSafeText(value,WEB_WORK_FIELD_LIMITS.simSpec,false);seen.add('simSpec');lastKey='simSpec';continue;
@@ -57619,6 +57633,7 @@ function webWorkParse(text){
     }
     throw webWorkInvalid('라벨이 없는 줄은 메모 또는 우리집 한 채 설명 뒤에서만 사용할 수 있습니다.');
   }
+  if(fields.memo==='')delete fields.memo;
   if(!fields.phone||!fields.space)throw webWorkInvalid('연락처·공간 항목이 모두 필요합니다.');
   fields.phone=webWorkNormalizePhone(fields.phone);
   // 접수번호는 공개 사이트 문의 접수함(lead-inbox)이 붙이는 LD-날짜-순번. 있으면 형식을 지키고, 같은 번호는 두 번 등록하지 않는다.
