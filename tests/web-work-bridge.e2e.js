@@ -129,7 +129,7 @@ let browser;
     const mutate = (base, from, to) => base.replace(from, to);
     const cases = {
       unknown:mutate(fixtures.interior, '메모:', '비밀라벨:'),
-      duplicate:fixtures.interior+'\n이름: 중복',
+      duplicate:mutate(fixtures.interior, '\n메모:', '\n이름: 중복\n메모:'),   // v636 메모 뒤 줄은 메모 글이라 중복 라벨은 메모 앞에서 본다
       html:mutate(fixtures.interior, 'A&B 고객', '<img src=x>'),
       oversize:fixtures.interior+'\n'.padEnd(8100, 'x'),
       noConsent:fixtures.interior.replace('\n개인정보 수집·이용 동의: 동의',''),

@@ -57598,11 +57598,11 @@ function webWorkParse(text){
   for(let index=first+1;index<lines.length;index++){
     const line=lines[index].trim();if(!line)continue;
     // v636 메모(문의 내용)는 만물웹 상담 글의 맨 끝 칸 — 그 뒤 줄은 '방문: 오전'처럼 콜론이 있어도 손님이 쓴 메모다(예전엔 모르는 라벨로 보고 문의를 통째로 거부했다).
-    //      접수함이 맨 끝에 붙인 '접수번호: LD-…' 한 줄만 따로 읽고, 새 문의 알림 메일을 통째로 붙여 넣었을 때의 꼬리('판정(승인·보류·거절)은 접수함에서:' 부터)는 버린다.
+    //      맨 끝 '접수번호:' 한 줄(접수함이 붙임)만 따로 읽고, 새 문의 알림 메일을 통째로 붙여 넣었을 때의 꼬리('판정(승인·보류·거절)은 접수함에서:' 부터)는 버린다.
     if(lastKey==='memo'){
       if(WEB_WORK_MAIL_TAIL_RE.test(line))break;
-      const receipt=index===lastLine&&!seen.has('receiptNo')?line.match(/^접수번호:\s*(LD-\d{8}-\d{4,6})$/):null;
-      if(receipt){fields.receiptNo=receipt[1];seen.add('receiptNo');lastKey='receiptNo';continue;}
+      const receipt=index===lastLine&&!seen.has('receiptNo')?line.match(/^접수번호:\s*(.+)$/):null;   // 형식(LD-날짜-순번)은 아래에서 예전처럼 검사 — 틀리면 거부
+      if(receipt){fields.receiptNo=webWorkSafeText(receipt[1],WEB_WORK_FIELD_LIMITS.receiptNo,false);seen.add('receiptNo');lastKey='receiptNo';continue;}
       fields.memo=webWorkSafeText((fields.memo?fields.memo+'\n':'')+line,WEB_WORK_FIELD_LIMITS.memo,true);continue;
     }
     nonblank++;if(nonblank>40)throw webWorkInvalid('상담 항목 수가 허용 범위를 넘었습니다.');

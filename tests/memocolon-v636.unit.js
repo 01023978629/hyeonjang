@@ -5,11 +5,11 @@
    ① COLON     메모 둘째 줄부터 콜론 줄이 있어도 읽힌다 · 줄바꿈 그대로
    ② INJECT    메모 뒤 '이름:'·'접수 경로:'·'[우리집 사양서]' 줄은 칸이 아니라 메모 글(손님이 칸을 덮어쓰지 못한다)
    ③ RECEIPT   접수함 본문(leadInboxMailText — 메모 + 맨 끝 '접수번호:')에서 접수번호를 읽고, 메일 붙여넣기와 같은 중복 ID ·
-               메모 가운데 'LD-…' 줄·맨 끝 형식 틀린 접수번호는 메모로 남는다
+               메모 가운데 'LD-…' 줄은 메모로 남고, 맨 끝 '접수번호:' 줄이 형식이 틀리면 예전처럼 거부
    ④ TAIL      새 문의 알림 메일을 통째로 붙여 넣으면 꼬리('판정(승인·보류·거절)은 접수함에서:' 부터)는 버린다
    ⑤ EMPTY     '메모:' 뒤가 비고 다음 줄부터 메모 → 읽힌다 · '메모:' 만 있고 내용이 없으면 메모 없음 · 메모 줄 수는 40칸 제한에 안 센다(글자 1200 제한은 그대로)
    ⑥ COMPAT    예전에 읽히던 글은 중복 ID(webmail-<sha256>)가 1바이트도 안 바뀐다(v635 1771982 로 만든 값)
-   HJ_V636_MUTATION=no-memo-first ①② · receipt-anywhere ③ · no-tail ④ · count-memo ⑤ · keep-empty ⑤ · no-empty-open ⑤ 에서 실패해야 한다.
+   HJ_V636_MUTATION=no-memo-first ①② · receipt-anywhere ③ · no-receipt-check ③ · no-tail ④ · count-memo ⑤ · keep-empty ⑤ · no-empty-open ⑤ 에서 실패해야 한다.
    HJ_V636_BASELINE=1771982 은 ① 에서 실패해야 한다. */
 'use strict';
 const assert = require('node:assert/strict');
@@ -24,6 +24,7 @@ let source = process.env.HJ_V636_BASELINE
 const MUT = {
   'no-memo-first': ["    if(lastKey==='memo'){\n      if(WEB_WORK_MAIL_TAIL_RE.test(line))break;", "    if(false){\n      if(WEB_WORK_MAIL_TAIL_RE.test(line))break;"],
   'receipt-anywhere': ["const receipt=index===lastLine&&!seen.has('receiptNo')?", "const receipt=!seen.has('receiptNo')?"],
+  'no-receipt-check': ["line.match(/^접수번호:\\s*(.+)$/):null;", "line.match(/^접수번호:\\s*(LD-\\d{8}-\\d{4,6})$/):null;"],
   'no-tail': ["      if(WEB_WORK_MAIL_TAIL_RE.test(line))break;\n", ''],
   'count-memo': ["    const line=lines[index].trim();if(!line)continue;\n    // v636", "    const line=lines[index].trim();if(!line)continue;nonblank++;if(nonblank>40)throw webWorkInvalid('상담 항목 수가 허용 범위를 넘었습니다.');\n    // v636"],
   'keep-empty': ["  if(fields.memo==='')delete fields.memo;\n", ''],
@@ -83,20 +84,18 @@ async function test(name, fn) {
   });
 
   await test('③ 접수함 본문 맨 끝 접수번호만 따로 — 메일 붙여넣기와 같은 중복 ID', async () => {
-    const text = interior('주방 상판 교체\n희망: 12월 중순\n접수번호: LD-20261120-0007 (전에 받은 번호)');
+    const text = interior('주방 상판 교체\n접수번호: LD-20261120-0007 (전에 받은 번호)\n희망: 12월 중순');
     const inbox = leadInboxMailText({ message: text, receiptNo: 'LD-20261201-0042' });
     const p = webWorkParse(inbox);
     assert.equal(p.fields.receiptNo, 'LD-20261201-0042');
-    assert.equal(p.fields.memo, '주방 상판 교체\n희망: 12월 중순\n접수번호: LD-20261120-0007 (전에 받은 번호)');
+    assert.equal(p.fields.memo, '주방 상판 교체\n접수번호: LD-20261120-0007 (전에 받은 번호)\n희망: 12월 중순');
     const mid = webWorkParse(interior('첫 줄\n접수번호: LD-20261120-0007\n끝 줄'));
     assert.equal(mid.fields.receiptNo, undefined, '메모 가운데 접수번호 꼴 줄은 메모');
     assert.equal(mid.fields.memo, '첫 줄\n접수번호: LD-20261120-0007\n끝 줄');
     const both = webWorkParse(leadInboxMailText({ message: interior('첫 줄\n접수번호: LD-20261120-0007'), receiptNo: 'LD-20261201-0042' }));
     assert.equal(both.fields.receiptNo, 'LD-20261201-0042', '맨 끝(접수함이 붙인) 번호가 접수번호');
     assert.equal(both.fields.memo, '첫 줄\n접수번호: LD-20261120-0007');
-    const bad = webWorkParse(interior('첫 줄\n접수번호: 1234'));
-    assert.equal(bad.fields.receiptNo, undefined);
-    assert.equal(bad.fields.memo, '첫 줄\n접수번호: 1234');
+    assert.throws(() => webWorkParse(interior('첫 줄\n접수번호: 1234')), /접수번호 형식/, "맨 끝 '접수번호:' 줄은 형식이 틀리면 예전처럼 거부");
     const a = await webWorkDraftFromText(text, null), b = await webWorkDraftFromText(inbox, null);
     assert.equal(a.id, b.id, '메일 붙여넣기와 접수함 본문이 같은 문의로 묶인다');
     assert.match(a.id, /^webmail-[0-9a-f]{64}$/);
