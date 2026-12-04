@@ -29,7 +29,7 @@ const invalidDates = [
   ['2026', '1', '32'],   // 32일 (다음 달 1일로 밀림 방지)
   ['2026', '0', '15'],   // 0월 (전년 12월로 밀림 방지)
   ['2026', '13', '1'],   // 13월 (다음 해 1월로 밀림 방지)
-  ['2026', '100', '1'],  // 날짜처럼 보이는 줄을 정상 메시지에 붙이지 않음
+  ['2026', '100', '1'],  // 3자리 월이 있는 메시지는 무효, 날짜만 적힌 줄은 본문으로 유지
   ['0000', '1', '1'],    // 연도 하한 미만 (1900년 변환 방지)
 ];
 
@@ -90,9 +90,11 @@ for (const fmt of mobileFormats) {
       '복구 둘째 줄',
     ].join('\n');
     const msgs = parse(raw.normalize('NFD')).msgs;
+    // 날짜 머리줄은 월·일이 1~2자리다. 3자리 칸까지 끊으면 점으로 구분한 치수와 뒤 본문을 잃는다.
+    const middle = mo.length > 2 || d.length > 2 ? `중간\n${fmt.head(y, mo, d)}\n잘못된 날짜 머리 뒤 줄` : '중간';
     assert.deepEqual(Array.from(msgs, ({ text }) => text), [
       '시작\n시작 둘째 줄',
-      '중간',
+      middle,
       '복구\n복구 둘째 줄',
     ]);
     assert.deepEqual(Array.from(msgs, stamp), [
@@ -197,6 +199,14 @@ for (const { header, msg } of timeFormats) {
   }
 }
 console.log('PASS PC·모바일: 점으로 쓴 계좌번호와 사진 보고의 현장 유지');
+
+// A3 5. 3자리 월·일처럼 보이는 숫자 줄도 현장 글과 함께 남긴다.
+for (const { header, msg } of timeFormats) {
+  for (const line of ['1200.600.900', '1002.123.456', '1200.60.900', '2026. 100. 1.']) {
+    checkReportContinuation(header, msg, line);
+  }
+}
+console.log('PASS PC·모바일: 3자리 숫자 이어 줄과 사진 보고의 현장 유지');
 
 async function checkPhotoReports() {
   const raw = [

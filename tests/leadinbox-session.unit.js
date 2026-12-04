@@ -51,6 +51,14 @@ async function setup() {
     setTimeout: () => {}, idbGet: async key => key === 'lead_inbox_url' ? inboxUrl('A') : undefined,
     document: {
       querySelector: selector => {
+        const target = selector.match(/\[(data-lead-inbox-(?:row|open))="([^"]+)"\]/);
+        if (target) {
+          const [, attr, id] = target;
+          if (!modal?.body.includes(`${attr}="${id}"`)) return null;
+          if (attr === 'data-lead-inbox-open') return { dataset: { leadInboxOpen: id } };
+          const article = new RegExp(`<article ${attr}="${id}"[\\s\\S]*?</article>`);
+          return { set outerHTML(html) { modal.body = modal.body.replace(article, html); } };
+        }
         const attr = selector.match(/\[(data-lead-inbox-[\w-]+)\]/);
         return attr && modal && modal.body.includes(attr[1]) ? modal : null;
       },
@@ -68,9 +76,11 @@ async function setup() {
   const api = vm.runInContext(
     html.slice(start, end) + '\n' + [
       'function webWorkPreviewOpen(draft, duplicate) {',
-      '  __webWorkDraft=draft;openModal("",leadInboxPreviewHtml(draft,duplicate));leadInboxPreviewBind(draft);',
+      '  __webWorkDraft=draft;',
+      '  const register=!duplicate&&leadInboxRegisterAllowed(draft.via)?"<button>현장으로 등록</button>":"";',
+      '  openModal("",leadInboxPreviewHtml(draft,duplicate)+register);leadInboxPreviewBind(draft);',
       '}',
-      '({ state: __leadInbox, leadInboxView, leadInboxFetchList, leadInboxRefresh, leadInboxLogin, leadInboxLogout, leadInboxLoginSubmit,',
+      '({ state: __leadInbox, getDraft: () => __webWorkDraft, leadInboxView, leadInboxFetchList, leadInboxRefresh, leadInboxLogin, leadInboxLogout, leadInboxLoginSubmit,',
       '   leadInboxDraft, leadInboxAfterRegister, leadInboxDecideClick, leadInboxOpenLead, leadInboxStatusOf, leadInboxUseUrl, webWorkPreviewOpen });',
     ].join('\n'),
     context,
@@ -103,6 +113,7 @@ const list = (key, count, leads = []) => ({ ok: true, leads, counts: { [key]: co
 const login = token => ({ ok: true, sessionToken: token.token, expiresAt: token.expiresAt });
 const expired = { ok: false, error: 'session-expired' };
 const syntheticLead = { leadId: '00000000-0000-4000-8000-000000000001', status: '신규', message: '합성 문의' };
+const otherLead = { ...syntheticLead, leadId: '00000000-0000-4000-8000-000000000002' };
 
 async function startPreview(initial = syntheticLead) {
   const app = await setup();
@@ -252,6 +263,13 @@ async function checkDecideAfterClose(first, opposite, initial) {
 
   const secondDraft = await app.leadInboxDraft({ ...syntheticLead, status });
   app.webWorkPreviewOpen(secondDraft);
+  assert.equal(app.modal().elements.get('leadInboxMemo').value, '', 'A3 3: 확인된 판정의 메모는 창을 닫아도 비운다');
+  if (opposite === '거절') {
+    const withoutReason = app.leadInboxDecideClick(secondDraft, '거절');
+    assert.equal(app.requests.length, 1);
+    assert.equal(await withoutReason, false);
+    assert.match(app.modal().elements.get('leadInboxDecideStatus').textContent, /사유 메모가 꼭 필요/);
+  }
   enterMemo(app, '가상 사유 전환');
   const next = app.leadInboxDecideClick(secondDraft, opposite);
   reply(app.requests[1]);
@@ -324,24 +342,96 @@ async function checkApprovalAcrossList(approvalFirst) {
   assert.doesNotMatch(app.modal().body, /data-lead-inbox-decide="승인"/);
 }
 
-// 독립 검토 5. 승인에서 먼저 만료 처리한 뒤 늦은 목록도 열린 창을 로그인으로 보낸다.
-async function checkExpiryWhileLoading() {
+// A3 2. 판정 쓰기 전에 읽은 목록이 보류·거절보다 앞뒤로 도착한다.
+async function checkDecisionAcrossList(decision, decisionFirst, reopenPreview = false) {
+  const { app, draft } = await startPreview();
+  enterMemo(app, '보낸 가상 사유');
+  const pending = app.leadInboxDecideClick(draft, decision);
+  app.closeModal();
+  app.state.filter = '전체';
+  app.leadInboxView();
+  assert.deepEqual(app.requests.map(request => request.body.action), ['leadDecide', 'leadList']);
+  if (!decisionFirst) {
+    app.requests[1].reply(list('신규', 2, [syntheticLead, otherLead]));
+    await settle();
+    if (reopenPreview) {
+      assert.equal(await app.leadInboxOpenLead(draft.via.leadId), true);
+      assert.match(app.modal().body, /현장으로 등록/);
+      enterMemo(app, '다시 연 뒤 입력한 가상 메모');
+    }
+  }
+  app.requests[0].reply({ ok: true, lead: { status: decision } });
+  assert.equal(await pending, false);
+  if (decisionFirst) {
+    app.requests[1].reply(list('신규', 2, [syntheticLead, otherLead]));
+    await settle();
+  }
+  assert.equal(app.state.leads[0].status, decision, 'A3 2: 판정 전 목록으로 되돌리지 않는다');
+  assert.equal(app.state.leads[1].status, '신규', '다른 문의에는 그 판정을 적용하지 않는다');
+  if (!reopenPreview) {
+    assert.ok(app.modal().body.includes(`data-lead-inbox-row="${draft.via.leadId}" data-lead-inbox-row-status="${decision}"`));
+    assert.equal(await app.leadInboxOpenLead(draft.via.leadId), true);
+  }
+  assert.match(app.modal().body, new RegExp(`data-lead-inbox-state="${decision}"`));
+  assert.doesNotMatch(app.modal().body, new RegExp(`data-lead-inbox-decide="${decision}"`));
+  assert.equal(app.modal().body.includes('현장으로 등록'), decision !== '거절');
+  if (reopenPreview) assert.equal(app.modal().elements.get('leadInboxMemo').value, '다시 연 뒤 입력한 가상 메모');
+
+  app.closeModal();
+  app.leadInboxView();
+  const laterStatus = decision === '거절' ? '보류' : '거절';
+  app.requests[2].reply(list(laterStatus, 1, [{ ...syntheticLead, status: laterStatus }, otherLead]));
+  await settle();
+  assert.equal(app.state.leads[0].status, laterStatus, '판정 응답 뒤에 보낸 목록은 서버의 새 상태를 받는다');
+}
+
+// A3 1·4. 먼저 온 답이 세션을 비워도 등록 뒤 승인 실패 안내가 표시된다.
+async function checkExpiryWhileLoading(approvalFirst, approvalReply = expired) {
   const { app, draft } = await startPreview();
   enterMemo(app, '등록 뒤에도 남길 가상 메모');
-  app.closeModal();
   const approval = app.leadInboxAfterRegister(draft.via, '가상 현장', 'site');
+  app.closeModal();
   app.leadInboxView();
   assert.match(app.modal().body, /data-lead-inbox-list="loading"/);
-  app.requests[0].reply(expired);
-  assert.equal(await approval, false);
-  assert.equal(app.state.session, null);
-  assert.equal(app.state.memo[draft.via.leadId], '등록 뒤에도 남길 가상 메모');
-  assert.match(app.toasts[0], /로그인이 만료돼/);
-  app.requests[1].reply(expired);
+  const [first, second] = approvalFirst ? [0, 1] : [1, 0];
+  const replies = [approvalReply, expired];
+  app.requests[first].reply(replies[first]);
   await settle();
+  app.requests[second].reply(replies[second]);
+  assert.equal(await approval, false);
+  await settle();
+  assert.equal(app.state.session, null);
+  if (approvalReply.ok) {
+    assert.deepEqual(app.toasts, [], '서버에서 확인한 승인은 목록이 만료돼도 실패로 알리지 않는다');
+  } else {
+    assert.equal(app.state.memo[draft.via.leadId], '등록 뒤에도 남길 가상 메모');
+    assert.equal(app.toasts.length, 1, 'A3 1·4: 승인 실패 안내를 한 번 표시한다');
+    assert.match(app.toasts[0], /로그인이 만료돼 '승인' 표시를 못 했어요.*다시 로그인.*\[✅ 접수함에 승인 표시\]/);
+  }
   assert.match(app.modal().body, /data-lead-inbox-login/);
   assert.match(app.modal().body, /접수함 로그인이 만료됐어요/);
   assert.equal(app.requests.length, 2, '새로고침을 눌러 다시 요청할 필요가 없다');
+}
+
+// A3 6. 다른 문의의 등록 뒤 승인이 먼저 만료된 경우에도 열린 판정 창은 로그인으로 간다.
+async function checkDecisionExpiryAfterApproval() {
+  const { app, draft } = await startPreview(otherLead);
+  const approval = app.leadInboxAfterRegister(draft.via, '가상 현장', 'site');
+  app.closeModal();
+  app.leadInboxView();
+  app.requests[1].reply(list('신규', 1, [syntheticLead]));
+  await settle();
+  assert.equal(await app.leadInboxOpenLead(syntheticLead.leadId), true);
+  enterMemo(app, '다른 문의에 남길 가상 메모');
+  const pending = app.leadInboxDecideClick(app.getDraft(), '보류');
+  assert.deepEqual(app.requests.map(request => request.body.action), ['leadDecide', 'leadList', 'leadDecide']);
+  app.requests[0].reply(expired);
+  assert.equal(await approval, false);
+  assert.match(app.modal().body, /data-lead-inbox-box/);
+  app.requests[2].reply(expired);
+  assert.equal(await pending, false);
+  assert.match(app.modal().body, /data-lead-inbox-login/, 'A3 6: 만료 안내를 stale 반환보다 먼저 처리한다');
+  assert.equal(app.state.memo[syntheticLead.leadId], '다른 문의에 남길 가상 메모');
 }
 
 // 독립 검토 6. 보류에 실패해도 재로그인 후 같은 문의의 메모를 이어 쓴다.
@@ -403,10 +493,18 @@ async function main() {
   await checkDuplicateMismatch();
   await checkApprovalAcrossList(false);
   await checkApprovalAcrossList(true);
-  await checkExpiryWhileLoading();
+  for (const decision of ['보류', '거절']) {
+    await checkDecisionAcrossList(decision, false);
+    await checkDecisionAcrossList(decision, true);
+  }
+  await checkDecisionAcrossList('거절', false, true);
+  await checkExpiryWhileLoading(true);
+  await checkExpiryWhileLoading(false);
+  await checkExpiryWhileLoading(false, { ok: true, lead: { status: '승인' } });
+  await checkDecisionExpiryAfterApproval();
   await checkMemoAfterExpiry();
   finished = true;
-  console.log('18/18 PASS: 접수함 창·세션 격리, 판정 재시도, 승인과 목록 응답 순서, 만료 뒤 로그인·메모');
+  console.log('26/26 PASS: 접수함 창·세션 격리, 판정 재시도, 판정과 목록 응답 순서, 만료 뒤 로그인·메모');
 }
 
 main().catch(error => { console.error(error); process.exitCode = 1; });

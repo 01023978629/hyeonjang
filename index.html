@@ -43713,7 +43713,7 @@ function hjStmtUnitView(only){
 const HJ_CHAT_PC_DATE_RE=/^-{3,}\s*(\d{4})년\s*(\d+)월\s*(\d+)일/;
 const HJ_CHAT_PC_MSG_RE=/^\[([^\]]+)\]\s*\[(오전|오후)?\s*(\d+):(\d+)\]\s?([\s\S]*)$/;
 const HJ_CHAT_MOBILE_RE=/^(\d{4})(?:년|\.)\s*(\d+)(?:월|\.)\s*(\d+)(?:일|\.)?\s*(오전|오후)?\s*(\d+):(\d+),\s*(.+?)\s:\s([\s\S]*)$/;
-const HJ_CHAT_MOBILE_DATE_RE=/^\d{4}(?:년|\.)\s*\d{1,3}(?:월|\.)\s*\d{1,3}(?:일|\.)?\s*(?:[월화수목금토일]요일)?\s*$/;
+const HJ_CHAT_MOBILE_DATE_RE=/^\d{4}(?:년|\.)\s*\d{1,2}(?:월|\.)\s*\d{1,2}(?:일|\.)?\s*(?:[월화수목금토일]요일)?\s*$/;
 const HJ_CHAT_PHOTO_RE=/^(사진|동영상)(\s*(\d+)\s*(장|개))?$/;
 function hjChatHour(ap,h){h=+h%12;return ap==='오후'?h+12:h;}
 function hjChatTimestamp(day,ap,hour,minute){
@@ -58129,9 +58129,13 @@ async function leadInboxPost(action,payload,withSession,current,onReply){
     throw leadInboxError(error&&error.name==='AbortError'?'timeout':'network-error');
   }finally{if(timer)clearTimeout(timer);}
   const valid=result&&typeof result==='object'&&!Array.isArray(result)&&typeof result.ok==='boolean';
-  // 판정은 창이 닫혀도 받은 응답을 확인해 재시도 ID를 비운다.
-  if(valid&&onReply)onReply();
-  if(!leadInboxStillValid(snap,current))throw leadInboxStaleError();
+  // 판정은 창이 닫혀도 받은 응답으로 재시도 ID와 성공한 메모를 정리한다.
+  if(valid&&onReply)onReply(result);
+  if(!leadInboxStillValid(snap,current)){
+    const error=leadInboxStaleError();
+    if(valid&&!result.ok&&result.error==='session-expired')error.serverExpired=true;
+    throw error;
+  }
   if(!valid)throw leadInboxError('invalid-response');
   if(!result.ok){
     const code=typeof result.error==='string'?result.error:'server-error';
@@ -58177,12 +58181,14 @@ async function leadInboxFetchList(filter,visible){
   if(!leadInboxStillValid(snap,current))throw leadInboxStaleError();
   const leads=(Array.isArray(result.leads)?result.leads:[]).map(leadInboxCleanLead).filter(Boolean),counts={};
   ['신규','보류','승인','거절'].forEach(function(key){const n=Number(result.counts&&result.counts[key]);counts[key]=Number.isFinite(n)&&n>0?Math.floor(n):0;});
-  // 승인에는 다음 전이가 없다. 승인 전 읽어 둔 목록이 나중에 와도 되돌리지 않는다.
-  for(const id of Object.keys(__leadInbox.statusById)){
-    if(__leadInbox.statusById[id]!=='승인')delete __leadInbox.statusById[id];
+  // 판정 응답 뒤에 보낸 목록부터 다시 서버 상태를 따른다. 승인은 끝 상태다.
+  for(const [id,confirmed] of Object.entries(__leadInbox.statusById)){
+    if(confirmed.status!=='승인'&&confirmed.listId<listId)delete __leadInbox.statusById[id];
   }
   for(const lead of leads){
-    if(__leadInbox.statusById[lead.leadId]==='승인')lead.status='승인';
+    const confirmed=__leadInbox.statusById[lead.leadId];
+    if(lead.status==='승인'&&confirmed?.status!=='승인')delete __leadInbox.statusById[lead.leadId];
+    else if(confirmed)lead.status=confirmed.status;
   }
   __leadInbox.leads=leads;__leadInbox.counts=counts;__leadInbox.filter=status;__leadInbox.loadedAt=new Date().toISOString();
   return leads;
@@ -58191,7 +58197,7 @@ function leadInboxFind(leadId){return (__leadInbox.leads||[]).find(function(lead
 function leadInboxStatusOf(via){
   if(!via)return '';
   const lead=leadInboxFind(via.leadId);
-  return __leadInbox.statusById[via.leadId]||(lead&&lead.status)||via.status||'';
+  return __leadInbox.statusById[via.leadId]?.status||(lead&&lead.status)||via.status||'';
 }
 function leadInboxRegisterAllowed(via){const status=leadInboxStatusOf(via);return status==='신규'||status==='보류'||status==='승인';}
 // 이 기기에 이미 등록한 접수번호인지(현장·AS 기록의 sourceReceiptNo — webWorkDupeIn 과 같은 칸). 읽기만.
@@ -58214,20 +58220,28 @@ async function leadInboxDraft(lead){
 }
 async function leadInboxDecide(via,decision,memo,current){
   if(!via||!LEAD_INBOX_UUID_RE.test(String(via.leadId||''))||!['승인','보류','거절'].includes(decision))throw leadInboxError('bad-request');
-  const origin=__leadInboxDraftSession.get(via),snap=leadInboxCapture(),listId=__leadInboxListId;
+  const origin=__leadInboxDraftSession.get(via),snap=leadInboxCapture();
   if(origin&&!leadInboxStillValid(origin,current))throw leadInboxStaleError();
+  const memos=__leadInbox.memo,draftMemo=memos[via.leadId];
   const key=via.leadId+'|'+decision;let requestId=__leadInbox.req[key];
   if(!LEAD_INBOX_UUID_RE.test(String(requestId||''))){requestId=leadInboxUuid();__leadInbox.req[key]=requestId;}   // 응답을 못 받은 요청을 다시 보내도 서버가 한 번만 기록한다
-  const result=await leadInboxPost('leadDecide',{leadId:via.leadId,decision:decision,memo:String(memo||'').slice(0,500),requestId:requestId},true,null,function(){
+  const result=await leadInboxPost('leadDecide',{leadId:via.leadId,decision:decision,memo:String(memo||'').slice(0,500),requestId:requestId},true,null,function(reply){
     if(__leadInbox.req[key]===requestId)delete __leadInbox.req[key];
+    if(reply.ok&&(reply.duplicate!==true||reply.lead?.status===decision)&&memos[via.leadId]===draftMemo)delete memos[via.leadId];
   });
   if(!leadInboxStillValid(snap))throw leadInboxStaleError();
   const got=result.lead&&typeof result.lead.status==='string'?result.lead.status:'';
   const duplicate=result.duplicate===true;
   const status=Object.prototype.hasOwnProperty.call(LEAD_INBOX_NEXT,got)?got:(duplicate?'':decision);
   const visible=!current||current();
-  if(status==='승인'||(status&&visible&&listId===__leadInboxListId&&__leadInbox.statusById[via.leadId]!=='승인')){
-    __leadInbox.statusById[via.leadId]=status;const lead=leadInboxFind(via.leadId);if(lead)lead.status=status;
+  if(status&&(status==='승인'||leadInboxStatusOf(via)!=='승인')){
+    __leadInbox.statusById[via.leadId]={status,listId:__leadInboxListId};
+    const lead=leadInboxFind(via.leadId);
+    if(lead&&lead.status!==status){lead.status=status;leadInboxUpdateRow(lead);}
+    if((!current||!visible)&&!__webWorkRegistering&&__webWorkDraft?.via?.leadId===via.leadId){
+      const box=document.querySelector('#modalRoot [data-lead-inbox-box]');
+      if(box&&!__leadInboxDeciding.has(box))webWorkPreviewOpen(__webWorkDraft);
+    }
   }
   if(!visible)throw leadInboxStaleError();
   if(duplicate&&got!==decision)throw leadInboxError('invalid-transition');
@@ -58248,10 +58262,9 @@ function leadInboxAfterRegister(via,siteName,kind){
   if(!(LEAD_INBOX_NEXT[status]||[]).includes('승인'))return Promise.resolve(false);   // 이미 승인(다른 기기·접수함 화면) — 접수함 표시는 그대로
   return leadInboxDecide(via,'승인',memo).then(function(){
     if(!leadInboxStillValid(snap))return false;
-    if(__leadInbox.memo[via.leadId]===draftMemo)delete __leadInbox.memo[via.leadId];
     toast('📬 접수함에도 \'승인\'으로 표시했어요');return true;
   },function(error){
-    if(error&&error.stale)return false;
+    if(error&&error.stale&&!(error.serverExpired&&!__leadInbox.session&&__leadInbox.url===snap.url))return false;
     toast(error&&error.code==='session-expired'?'📬 등록은 됐지만 접수함 로그인이 만료돼 \'승인\' 표시를 못 했어요 — 다시 로그인해 그 문의를 열고 [✅ 접수함에 승인 표시]를 누르세요.':
       '📬 등록은 됐지만 접수함 \'승인\' 표시를 못 했어요 — 📥 웹 업무 연결 › 📬 접수함에서 그 문의를 열어 [✅ 접수함에 승인 표시]를 누르세요.');
     return false;
@@ -58338,6 +58351,16 @@ function leadInboxListNote(){
   if(__leadInbox.session)parts.push('로그인 '+leadInboxTime(__leadInbox.session.expiresAt)+'까지');
   return parts.join(' · ');
 }
+function leadInboxBindRow(button){
+  button.onclick=function(){leadInboxOpenLead(button.dataset.leadInboxOpen);};
+}
+function leadInboxUpdateRow(lead){
+  const row=document.querySelector('#modalRoot [data-lead-inbox-row="'+lead.leadId+'"]');
+  if(!row)return;
+  row.outerHTML=leadInboxRowHtml(lead);
+  const button=document.querySelector('#modalRoot [data-lead-inbox-open="'+lead.leadId+'"]');
+  if(button)leadInboxBindRow(button);
+}
 function leadInboxListOpen(){
   const leads=__leadInbox.leads,loading=!leads,filter=__leadInbox.filter,counts=__leadInbox.counts||{};
   const chip=function(key){const on=key===filter,n=key!=='전체'&&counts[key]?' '+counts[key]:'';return '<button type="button" class="'+(on?'blue':'ghost')+'" data-lead-inbox-filter="'+key+'" aria-pressed="'+on+'" style="flex:1 1 0;min-width:0;min-height:44px">'+escapeHtml(key+n)+'</button>';};
@@ -58353,7 +58376,7 @@ function leadInboxListOpen(){
   window.__modalOnClose=leadInboxForgetList;   // 창을 닫으면 받은 목록(이름·전화)을 메모리에서도 버린다
   const root=document.querySelector('#modalRoot [data-lead-inbox-list]');if(!root)return;
   root.querySelectorAll('[data-lead-inbox-filter]').forEach(function(button){button.onclick=function(){__leadInbox.filter=button.dataset.leadInboxFilter;leadInboxForgetList();leadInboxListOpen();leadInboxRefresh();};});
-  root.querySelectorAll('[data-lead-inbox-open]').forEach(function(button){button.onclick=function(){leadInboxOpenLead(button.dataset.leadInboxOpen);};});
+  root.querySelectorAll('[data-lead-inbox-open]').forEach(leadInboxBindRow);
   const refresh=root.querySelector('#leadInboxRefresh');if(refresh)refresh.onclick=function(){leadInboxRefresh();};
   const logout=root.querySelector('#leadInboxLogout');
   if(logout)logout.onclick=function(){
@@ -58442,7 +58465,7 @@ async function leadInboxDecideClick(draft,decision){
   if(error&&error.stale)return false;
   if(error){if(out&&leadInboxStillValid(snap))out.textContent=leadInboxMessage(error);return false;}
   if(!leadInboxStillValid(snap))return false;
-  __leadInbox.memo[via.leadId]='';toast('📬 접수함에 \''+decision+'\'(으)로 남겼어요');
+  toast('📬 접수함에 \''+decision+'\'(으)로 남겼어요');
   if(decision==='거절'){leadInboxForgetList();leadInboxView();return true;}   // 목록을 새로 받아 거절한 문의가 빠진 것을 보인다
   if(__webWorkDraft===draft)webWorkPreviewOpen(draft);   // 새 상태로 다시 그린다(보류로 되돌리면 등록 버튼이 생긴다)
   return true;
