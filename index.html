@@ -4071,7 +4071,7 @@ function openBrowserGuide(){
    화면에 '2026-07-30' 을 띄우고 있었다. 번호가 틀리면 "지금 몇 번이세요?"
    로 시작하는 원격 확인이 통째로 무너진다(틀린 답을 믿고 엉뚱한 데를 판다).
    tests/version-sync.check.js 가 두 값을 대조해 어긋나면 실패시킨다. */
-const APP_BUILD='hyeonjang-v636-memocolon';
+const APP_BUILD='hyeonjang-v637-chatdate';
 const APP_VER_SHORT=APP_BUILD.replace(/^hyeonjang-/,'');
 
 /* 폰이 지금 무엇을 들고 있는지 세 군데를 따로 본다 — 셋이 갈릴 수 있고,
@@ -43710,12 +43710,22 @@ function hjStmtUnitView(only){
    · v602 앱에 없는 현장: 현장을 못 찾은 보고는 같은 사람이 적은 글(hint)을 남겨 보여 주고, 그 글에서 새 현장 이름이 읽히면(suggest — v599 hjNewSiteName)
      묶음의 고르기 칸에 '＋ 새 현장'을 낸다(미리 고르지 않음). 사람이 고른 묶음만, 안전판 뒤에 현장을 만들어 그 묶음 사진을 넣는다(hjNewSiteTarget·hjChatApply).
    · 대화 파일은 저장하지 않는다(읽고 버린다). */
-const HJ_CHAT_PC_DATE_RE=/^-{3,}\s*(\d{4})년\s*(\d{1,2})월\s*(\d{1,2})일/;
-const HJ_CHAT_PC_MSG_RE=/^\[([^\]]+)\]\s*\[(오전|오후)\s*(\d{1,2}):(\d{2})\]\s?([\s\S]*)$/;
-const HJ_CHAT_MOBILE_RE=/^(\d{4})(?:년|\.)\s*(\d{1,2})(?:월|\.)\s*(\d{1,2})(?:일|\.)?\s*(오전|오후)\s*(\d{1,2}):(\d{2}),\s*(.+?)\s:\s([\s\S]*)$/;
-const HJ_CHAT_MOBILE_DATE_RE=/^(\d{4})(?:년|\.)\s*(\d{1,2})(?:월|\.)\s*(\d{1,2})(?:일|\.)?\s*(?:[월화수목금토일]요일)?\s*$/;
+const HJ_CHAT_PC_DATE_RE=/^-{3,}\s*(\d{4})년\s*(\d+)월\s*(\d+)일/;
+const HJ_CHAT_PC_MSG_RE=/^\[([^\]]+)\]\s*\[(오전|오후)?\s*(\d+):(\d+)\]\s?([\s\S]*)$/;
+const HJ_CHAT_MOBILE_RE=/^(\d{4})(?:년|\.)\s*(\d+)(?:월|\.)\s*(\d+)(?:일|\.)?\s*(오전|오후)?\s*(\d+):(\d+),\s*(.+?)\s:\s([\s\S]*)$/;
+const HJ_CHAT_MOBILE_DATE_RE=/^\d{4}(?:년|\.)\s*\d+(?:월|\.)\s*\d+(?:일|\.)?\s*(?:[월화수목금토일]요일)?\s*$/;
 const HJ_CHAT_PHOTO_RE=/^(사진|동영상)(\s*(\d+)\s*(장|개))?$/;
 function hjChatHour(ap,h){h=+h%12;return ap==='오후'?h+12:h;}
+function hjChatTimestamp(day,ap,hour,minute){
+  // 잘못된 시각의 줄도 메시지 경계로 읽되, 내보내기의 12시간제 형식만 받는다.
+  if(!day||!ap||hour.length>2||minute.length!==2||+hour<1||+hour>12||+minute>59)return null;
+  const [year,month,date]=day.map(Number),h=hjChatHour(ap,hour),min=+minute;
+  if(year<1||day[1].length>2||month<1||month>12||day[2].length>2||date<1||date>31)return null;
+  const time=new Date(2000,0,1);
+  time.setFullYear(year,month-1,date);   // 0001~0099년을 1901~1999년으로 바꾸지 않는다.
+  time.setHours(h,min,0,0);
+  return time.getFullYear()===year&&time.getMonth()===month-1&&time.getDate()===date&&time.getHours()===h&&time.getMinutes()===min?time:null;
+}
 function hjChatParse(text,fileName){
   const lines=String(text||'').replace(/\r/g,'').split('\n');
   const head=(lines[0]||'').trim().match(/^(.+?)\s*님과\s*카카오톡\s*대화/);
@@ -43724,9 +43734,21 @@ function hjChatParse(text,fileName){
   lines.forEach(raw=>{
     const line=raw.normalize('NFC');
     let m;
-    if((m=line.match(HJ_CHAT_PC_DATE_RE))){day=[+m[1],+m[2],+m[3]];last=null;return;}
-    if(day&&(m=line.match(HJ_CHAT_PC_MSG_RE))){last={t:new Date(day[0],day[1]-1,day[2],hjChatHour(m[2],m[3]),+m[4]),who:m[1].trim(),text:m[5]};msgs.push(last);return;}
-    if((m=line.match(HJ_CHAT_MOBILE_RE))){last={t:new Date(+m[1],+m[2]-1,+m[3],hjChatHour(m[4],m[5]),+m[6]),who:m[7].trim(),text:m[8]};msgs.push(last);return;}
+    if((m=line.match(HJ_CHAT_PC_DATE_RE))){
+      day=m.slice(1,4);last=null;return;
+    }
+    if((m=line.match(HJ_CHAT_PC_MSG_RE))){
+      const time=hjChatTimestamp(day,m[2],m[3],m[4]);
+      last=time?{t:time,who:m[1].trim(),text:m[5]}:null;
+      if(last)msgs.push(last);
+      return;
+    }
+    if((m=line.match(HJ_CHAT_MOBILE_RE))){
+      const time=hjChatTimestamp(m.slice(1,4),m[4],m[5],m[6]);
+      last=time?{t:time,who:m[7].trim(),text:m[8]}:null;
+      if(last)msgs.push(last);
+      return;
+    }
     if(HJ_CHAT_MOBILE_DATE_RE.test(line.trim())){last=null;return;}
     if(last&&line.trim())last.text+='\n'+line;   // 여러 줄 글의 다음 줄
   });
@@ -58030,9 +58052,17 @@ const LEAD_INBOX_MESSAGES=Object.freeze({
   'invalid-response':'접수함 서버 응답을 읽지 못했어요. 접수함 주소가 맞는지 확인해 주세요.',
   'server-error':'접수함 서버에서 문제가 생겼어요. 잠시 뒤 다시 해 주세요.'
 });
-const __leadInbox={url:'',session:null,leads:null,counts:null,filter:'신규',loadedAt:'',busy:false,memo:{},req:{},statusById:{}};
+const __leadInbox={url:'',session:null,leads:null,counts:null,filter:'신규',loadedAt:'',memo:{},req:{},statusById:{}};
+const __leadInboxDraftSession=new WeakMap(),__leadInboxDeciding=new WeakSet();
+// 같은 로그인으로 창을 다시 열거나 필터를 바꿔도 옛 목록·미리보기 응답은 버린다.
+let __leadInboxVersion=0,__leadInboxListId=0,__leadInboxDraftId=0;
 function leadInboxError(code){const safe=Object.prototype.hasOwnProperty.call(LEAD_INBOX_MESSAGES,code)?code:'server-error',error=new Error(LEAD_INBOX_MESSAGES[safe]);error.code=safe;return error;}
 function leadInboxMessage(error){return error&&Object.prototype.hasOwnProperty.call(LEAD_INBOX_MESSAGES,error.code)?LEAD_INBOX_MESSAGES[error.code]:LEAD_INBOX_MESSAGES['server-error'];}
+function leadInboxCapture(){return {url:__leadInbox.url,ver:__leadInboxVersion,session:__leadInbox.session};}
+function leadInboxStillValid(snap,current){
+  return __leadInbox.url===snap.url&&__leadInboxVersion===snap.ver&&__leadInbox.session===snap.session&&(!current||current());
+}
+function leadInboxStaleError(){const error=leadInboxError('session-expired');error.stale=true;return error;}
 function leadInboxUrlOk(value){
   if(typeof value!=='string'||value!==value.trim()||!LEAD_INBOX_API_RE.test(value))return false;
   try{const url=new URL(value);return url.protocol==='https:'&&url.hostname==='script.google.com'&&!url.port&&!url.search&&!url.hash&&!url.username&&!url.password;}catch(e){return false;}
@@ -58044,7 +58074,7 @@ function leadInboxSessionOk(value,now){
 }
 function leadInboxConfigured(){return leadInboxUrlOk(__leadInbox.url);}
 function leadInboxLive(){
-  if(__leadInbox.session&&!leadInboxSessionOk(__leadInbox.session))__leadInbox.session=null;   // 세션은 메모리에만 — 만료면 버린다
+  if(__leadInbox.session&&!leadInboxSessionOk(__leadInbox.session))leadInboxForgetSession();
   return !!__leadInbox.session;
 }
 // 로그인 창에 보이는 '비밀번호를 보낼 곳' — 배포 ID 끝 6자리(주소 전체는 길어서 — 대표가 보낼 곳을 눈으로 확인하게)
@@ -58060,57 +58090,69 @@ function leadInboxUuid(){
 async function leadInboxBoot(){
   try{
     const url=await idbGet('lead_inbox_url');
-    __leadInbox.url=leadInboxUrlOk(url)?url:'';__leadInbox.session=null;   // 세션은 이어 쓰지 않는다(메모리에만) — 새로 열면 다시 로그인
+    leadInboxUseUrl(leadInboxUrlOk(url)?url:'');   // 세션은 이어 쓰지 않는다(메모리에만) — 새로 열면 다시 로그인
     if((await idbGet('lead_inbox_session'))!==undefined)await idbDel('lead_inbox_session');   // 예전 개발판이 IDB 에 남긴 세션 정리
   }catch(e){}
   return {configured:leadInboxConfigured(),session:!!__leadInbox.session};
 }
 function leadInboxForgetList(){__leadInbox.leads=null;__leadInbox.counts=null;__leadInbox.loadedAt='';}
-async function leadInboxForgetSession(){__leadInbox.session=null;__leadInbox.statusById={};leadInboxForgetList();}
+function leadInboxForgetSession(){__leadInboxVersion++;__leadInbox.session=null;__leadInbox.statusById={};__leadInbox.memo={};leadInboxForgetList();}
+function leadInboxUseUrl(url){
+  if(url===__leadInbox.url)return;
+  leadInboxForgetSession();__leadInbox.url=url;__leadInbox.filter='신규';__leadInbox.req={};
+}
 async function leadInboxSaveUrl(raw){
   const url=String(raw==null?'':raw).trim();
   if(!leadInboxUrlOk(url))throw leadInboxError('bad-url');
-  if(url!==__leadInbox.url)await leadInboxForgetSession();   // 다른 서버 — 옛 세션은 버린다
-  await idbSet('lead_inbox_url',url);__leadInbox.url=url;return url;
+  await idbSet('lead_inbox_url',url);
+  leadInboxUseUrl(url);return url;
 }
-async function leadInboxClearAll(){await leadInboxForgetSession();__leadInbox.url='';try{await idbDel('lead_inbox_url');}catch(e){}}
-async function leadInboxPost(action,payload,withSession){
+async function leadInboxClearAll(){leadInboxUseUrl('');try{await idbDel('lead_inbox_url');}catch(e){}}
+async function leadInboxPost(action,payload,withSession,current){
   if(!leadInboxConfigured())throw leadInboxError('no-url');
   const body={action:action,ts:Date.now(),payload:payload&&typeof payload==='object'?payload:{}};
   if(withSession){if(!leadInboxLive())throw leadInboxError('session-expired');body.sessionToken=__leadInbox.session.token;}
+  const snap=leadInboxCapture();
   const controller=typeof AbortController==='function'?new AbortController():null,timer=controller?setTimeout(function(){controller.abort();},LEAD_INBOX_TIMEOUT_MS):null;
   let result;
   try{
     // text/plain = 단순 요청(OPTIONS 없음) — Apps Script 는 preflight 에 답하지 못한다. 쿠키·자격은 보내지 않는다.
-    const response=await fetch(__leadInbox.url,Object.assign({method:'POST',headers:{'Content-Type':'text/plain;charset=utf-8'},body:JSON.stringify(body),redirect:'follow',credentials:'omit'},controller?{signal:controller.signal}:{}));
+    const response=await fetch(snap.url,Object.assign({method:'POST',headers:{'Content-Type':'text/plain;charset=utf-8'},body:JSON.stringify(body),redirect:'follow',credentials:'omit'},controller?{signal:controller.signal}:{}));
+    if(!leadInboxStillValid(snap,current))throw leadInboxStaleError();
     if(!response||!response.ok)throw leadInboxError('http-error');
     const text=await response.text();
+    if(!leadInboxStillValid(snap,current))throw leadInboxStaleError();
     try{result=JSON.parse(text);}catch(e){throw leadInboxError('invalid-response');}
   }catch(error){
+    if(!leadInboxStillValid(snap,current))throw leadInboxStaleError();
     if(error&&Object.prototype.hasOwnProperty.call(LEAD_INBOX_MESSAGES,error.code))throw error;
     throw leadInboxError(error&&error.name==='AbortError'?'timeout':'network-error');
   }finally{if(timer)clearTimeout(timer);}
   if(!result||typeof result!=='object'||Array.isArray(result)||typeof result.ok!=='boolean')throw leadInboxError('invalid-response');
   if(!result.ok){
     const code=typeof result.error==='string'?result.error:'server-error';
-    if(code==='session-expired')await leadInboxForgetSession();
+    if(code==='session-expired'&&withSession)leadInboxForgetSession();
     throw leadInboxError(code);
   }
   return result;
 }
 // 관리 비밀번호(code)는 이 요청 한 번에만 쓴다 — 저장하지 않고, 서버가 준 세션(token·expiresAt)만 이 창 메모리에 둔다.
-async function leadInboxLogin(code){
+async function leadInboxLogin(code,current){
   code=String(code==null?'':code);
   if(code.length<8||code.length>64||/\s/.test(code))throw leadInboxError('invalid-credentials');
-  const result=await leadInboxPost('leadLogin',{adminCode:code},false);
+  const snap=leadInboxCapture();
+  const result=await leadInboxPost('leadLogin',{adminCode:code},false,current);
+  if(!leadInboxStillValid(snap,current))throw leadInboxStaleError();
   const session={token:typeof result.sessionToken==='string'?result.sessionToken:'',expiresAt:Number(result.expiresAt)};
   if(!leadInboxSessionOk(session))throw leadInboxError('invalid-response');
   __leadInbox.session=session;__leadInbox.statusById={};   // 이 창 메모리에만(기기 저장소에 남기지 않는다)
+  leadInboxForgetList();
   return session;
 }
 async function leadInboxLogout(){
-  if(leadInboxLive())try{await Promise.race([leadInboxPost('leadLogout',{},true),new Promise(function(resolve){setTimeout(resolve,2500);})]);}catch(e){}
-  await leadInboxForgetSession();
+  const request=leadInboxLive()?leadInboxPost('leadLogout',{},true).catch(function(){}):null;
+  leadInboxForgetSession();
+  if(request)await Promise.race([request,new Promise(function(resolve){setTimeout(resolve,2500);})]);
 }
 // 서버 문의 줄에서 화면·등록에 쓰는 칸만 글자로 꺼낸다(목록은 메모리에만).
 function leadInboxCleanLead(raw){
@@ -58123,9 +58165,12 @@ function leadInboxCleanLead(raw){
     symptoms:text('symptoms',300),works:text('works',300),memo:text('memo',300),emailDelivered:text('emailDelivered',1),
     message:String(raw.message==null?'':raw.message).slice(0,WEB_WORK_MAX_INPUT)};
 }
-async function leadInboxFetchList(filter){
+async function leadInboxFetchList(filter,visible){
   const status=['신규','보류','승인','거절','전체'].includes(filter)?filter:'신규';
-  const result=await leadInboxPost('leadList',{status:status},true);
+  const snap=leadInboxCapture(),listId=++__leadInboxListId;
+  const current=()=>listId===__leadInboxListId&&(!visible||visible());
+  const result=await leadInboxPost('leadList',{status:status},true,current);
+  if(!leadInboxStillValid(snap,current))throw leadInboxStaleError();
   const leads=(Array.isArray(result.leads)?result.leads:[]).map(leadInboxCleanLead).filter(Boolean),counts={};
   ['신규','보류','승인','거절'].forEach(function(key){const n=Number(result.counts&&result.counts[key]);counts[key]=Number.isFinite(n)&&n>0?Math.floor(n):0;});
   __leadInbox.leads=leads;__leadInbox.counts=counts;__leadInbox.filter=status;__leadInbox.loadedAt=new Date().toISOString();__leadInbox.statusById={};   // 새로 받은 목록이 서버의 지금 상태
@@ -58153,17 +58198,23 @@ function leadInboxMailText(lead){
 }
 async function leadInboxDraft(lead){
   const via=Object.freeze({kind:'lead-inbox',leadId:lead.leadId,receiptNo:lead.receiptNo,status:lead.status,receivedAt:lead.receivedAt});
+  __leadInboxDraftSession.set(via,leadInboxCapture());
   return webWorkDraftFromText(leadInboxMailText(lead),via);
 }
-async function leadInboxDecide(via,decision,memo){
+async function leadInboxDecide(via,decision,memo,current){
   if(!via||!LEAD_INBOX_UUID_RE.test(String(via.leadId||''))||!['승인','보류','거절'].includes(decision))throw leadInboxError('bad-request');
+  const origin=__leadInboxDraftSession.get(via),snap=leadInboxCapture(),listId=__leadInboxListId;
+  if(origin&&!leadInboxStillValid(origin,current))throw leadInboxStaleError();
   const key=via.leadId+'|'+decision;let requestId=__leadInbox.req[key];
   if(!LEAD_INBOX_UUID_RE.test(String(requestId||''))){requestId=leadInboxUuid();__leadInbox.req[key]=requestId;}   // 응답을 못 받은 요청을 다시 보내도 서버가 한 번만 기록한다
-  const result=await leadInboxPost('leadDecide',{leadId:via.leadId,decision:decision,memo:String(memo||'').slice(0,500),requestId:requestId},true);
-  delete __leadInbox.req[key];
+  const result=await leadInboxPost('leadDecide',{leadId:via.leadId,decision:decision,memo:String(memo||'').slice(0,500),requestId:requestId},true,current);
+  if(!leadInboxStillValid(snap,current))throw leadInboxStaleError();
+  if(__leadInbox.req[key]===requestId)delete __leadInbox.req[key];
   const got=result.lead&&typeof result.lead.status==='string'?result.lead.status:'';
   const status=Object.prototype.hasOwnProperty.call(LEAD_INBOX_NEXT,got)?got:decision;
-  __leadInbox.statusById[via.leadId]=status;const lead=leadInboxFind(via.leadId);if(lead)lead.status=status;
+  if(listId===__leadInboxListId){
+    __leadInbox.statusById[via.leadId]=status;const lead=leadInboxFind(via.leadId);if(lead)lead.status=status;
+  }
   return status;
 }
 function leadInboxApproveMemo(memo,site,kind){
@@ -58173,10 +58224,13 @@ function leadInboxApproveMemo(memo,site,kind){
 // 📥 웹 업무 연결 등록(webWorkRegister·webWorkAsRegister·누수 hjLeakAsView)의 저장이 끝난 뒤에만 부른다. 실패해도 등록은 그대로다.
 function leadInboxAfterRegister(via,siteName,kind){
   if(!via||via.kind!=='lead-inbox'||!LEAD_INBOX_UUID_RE.test(String(via.leadId||'')))return Promise.resolve(false);
+  const origin=__leadInboxDraftSession.get(via);
+  if(origin&&!leadInboxStillValid(origin))return Promise.resolve(false);
   const status=leadInboxStatusOf(via),memo=leadInboxApproveMemo(String(__leadInbox.memo[via.leadId]||'').trim(),siteName,kind);
   __leadInbox.memo[via.leadId]='';leadInboxForgetList();
   if(!(LEAD_INBOX_NEXT[status]||[]).includes('승인'))return Promise.resolve(false);   // 이미 승인(다른 기기·접수함 화면) — 접수함 표시는 그대로
   return leadInboxDecide(via,'승인',memo).then(function(){toast('📬 접수함에도 \'승인\'으로 표시했어요');return true;},function(error){
+    if(error&&error.stale)return false;
     toast(error&&error.code==='session-expired'?'📬 등록은 됐지만 접수함 로그인이 만료돼 \'승인\' 표시를 못 했어요 — 다시 로그인해 그 문의를 열고 [✅ 접수함에 승인 표시]를 누르세요.':
       '📬 등록은 됐지만 접수함 \'승인\' 표시를 못 했어요 — 📥 웹 업무 연결 › 📬 접수함에서 그 문의를 열어 [✅ 접수함에 승인 표시]를 누르세요.');
     return false;
@@ -58227,17 +58281,18 @@ function leadInboxLoginView(message){
 }
 async function leadInboxLoginSubmit(){
   const root=document.querySelector('#modalRoot [data-lead-inbox-login]'),input=document.getElementById('leadInboxCode'),issue=document.getElementById('leadInboxLoginIssue');
-  if(!root||!input||__leadInbox.busy)return false;
+  if(!root||!input||input.disabled)return false;
   const code=String(input.value||'');input.value='';   // 칸은 바로 비운다
   if(code.length<8||code.length>64||/\s/.test(code)){if(issue)issue.textContent='관리 비밀번호를 확인해 주세요 (8자 이상, 띄어쓰기 없이).';try{input.focus();}catch(e){}return false;}
-  const controls=[...document.querySelectorAll('#modalRoot .mfoot button')].concat([input]);
-  __leadInbox.busy=true;controls.forEach(function(control){control.disabled=true;});if(issue)issue.textContent='로그인하는 중…';
+  const still=()=>document.querySelector('#modalRoot [data-lead-inbox-login]')===root;
+  const login=document.querySelector('#modalRoot .mfoot button.blue');
+  input.disabled=true;if(login)login.disabled=true;if(issue)issue.textContent='로그인하는 중…';
   let error=null;
-  try{await leadInboxLogin(code);}catch(e){error=e;}
-  finally{__leadInbox.busy=false;controls.forEach(function(control){if(control.isConnected)control.disabled=false;});}
-  const still=document.querySelector('#modalRoot [data-lead-inbox-login]')===root;
-  if(error){if(still&&issue){issue.textContent=leadInboxMessage(error);try{input.focus();}catch(e){}}return false;}
-  if(still){__leadInbox.leads=null;leadInboxView();}
+  try{await leadInboxLogin(code,still);}catch(e){error=e;}
+  if(!still())return false;
+  input.disabled=false;if(login)login.disabled=false;
+  if(error){if(issue)issue.textContent=error.stale?'':leadInboxMessage(error);if(!error.stale)try{input.focus();}catch(e){}return false;}
+  leadInboxView();
   return true;
 }
 function leadInboxRowHtml(lead){
@@ -58276,43 +58331,45 @@ function leadInboxListOpen(){
   openModal('📬 홈페이지 문의 접수함',body,[{label:'← 웹 업무 연결',cls:'ghost',fn:webWorkCenterOpen},{label:'닫기',cls:'ghost',fn:closeModal}],true);
   window.__modalOnClose=leadInboxForgetList;   // 창을 닫으면 받은 목록(이름·전화)을 메모리에서도 버린다
   const root=document.querySelector('#modalRoot [data-lead-inbox-list]');if(!root)return;
-  root.querySelectorAll('[data-lead-inbox-filter]').forEach(function(button){button.onclick=function(){if(__leadInbox.busy)return;__leadInbox.filter=button.dataset.leadInboxFilter;leadInboxForgetList();leadInboxListOpen();leadInboxRefresh();};});
+  root.querySelectorAll('[data-lead-inbox-filter]').forEach(function(button){button.onclick=function(){__leadInbox.filter=button.dataset.leadInboxFilter;leadInboxForgetList();leadInboxListOpen();leadInboxRefresh();};});
   root.querySelectorAll('[data-lead-inbox-open]').forEach(function(button){button.onclick=function(){leadInboxOpenLead(button.dataset.leadInboxOpen);};});
   const refresh=root.querySelector('#leadInboxRefresh');if(refresh)refresh.onclick=function(){leadInboxRefresh();};
   const logout=root.querySelector('#leadInboxLogout');
-  if(logout)logout.onclick=async function(){
-    if(__leadInbox.busy)return;__leadInbox.busy=true;logout.disabled=true;
-    try{await leadInboxLogout();}finally{__leadInbox.busy=false;}
+  if(logout)logout.onclick=function(){
+    leadInboxLogout();
     toast('📬 접수함에서 로그아웃했어요');
-    if(document.querySelector('#modalRoot [data-lead-inbox-list]')===root)leadInboxLoginView('');
+    leadInboxLoginView('');
   };
 }
 async function leadInboxRefresh(){
   const root=document.querySelector('#modalRoot [data-lead-inbox-list]');
-  if(!root||__leadInbox.busy)return false;
-  const out=root.querySelector('#leadInboxListStatus'),controls=[...root.querySelectorAll('button')];
-  __leadInbox.busy=true;controls.forEach(function(button){button.disabled=true;});if(out)out.textContent='접수함을 불러오는 중…';
+  if(!root)return false;
+  const still=()=>document.querySelector('#modalRoot [data-lead-inbox-list]')===root;
+  const snap=leadInboxCapture(),out=root.querySelector('#leadInboxListStatus');
+  if(out)out.textContent='접수함을 불러오는 중…';
+  const pending=leadInboxFetchList(__leadInbox.filter,still),listId=__leadInboxListId;
   let error=null;
-  try{await leadInboxFetchList(__leadInbox.filter);}catch(e){error=e;}
-  finally{__leadInbox.busy=false;controls.forEach(function(button){if(button.isConnected)button.disabled=false;});}
-  const still=document.querySelector('#modalRoot [data-lead-inbox-list]')===root;
-  if(!still){leadInboxForgetList();return !error;}   // 그 사이 창을 닫았다 — 받은 목록도 버린다
+  try{await pending;}catch(e){error=e;}
+  if(!still()||listId!==__leadInboxListId||(error&&error.stale))return false;
+  if(error&&error.code==='session-expired'&&!__leadInbox.session&&__leadInbox.url===snap.url){leadInboxLoginView(leadInboxMessage(error));return false;}
+  if(!leadInboxStillValid(snap))return false;
   if(!error){leadInboxListOpen();return true;}
-  if(error.code==='session-expired'){leadInboxLoginView(leadInboxMessage(error));return false;}
   if(out)out.textContent=leadInboxMessage(error);
   return false;
 }
 async function leadInboxOpenLead(leadId){
-  if(__leadInbox.busy||__webWorkRegistering)return false;
-  const lead=leadInboxFind(leadId),root=document.querySelector('#modalRoot [data-lead-inbox-list]'),out=document.getElementById('leadInboxListStatus');
+  if(__webWorkRegistering)return false;
+  const snap=leadInboxCapture(),lead=leadInboxFind(leadId),root=document.querySelector('#modalRoot [data-lead-inbox-list]'),out=document.getElementById('leadInboxListStatus');
   if(!lead||!root){if(out)out.textContent='그 문의를 다시 찾지 못했어요. 새로고침해 주세요.';return false;}
+  const draftId=++__leadInboxDraftId;
+  const current=()=>draftId===__leadInboxDraftId&&document.querySelector('#modalRoot [data-lead-inbox-list]')===root;
   let draft=null;
   try{draft=await leadInboxDraft(lead);}
   catch(e){
-    if(out&&out.isConnected)out.textContent=(lead.receiptNo?lead.receiptNo+' — ':'')+'본문을 읽지 못했어요: '+(e&&e.code==='web-work-invalid'?e.message:'형식을 확인할 수 없어요.')+' 홈페이지 접수함 화면에서 직접 확인해 주세요.';
+    if(out&&leadInboxStillValid(snap,current))out.textContent=(lead.receiptNo?lead.receiptNo+' — ':'')+'본문을 읽지 못했어요: '+(e&&e.code==='web-work-invalid'?e.message:'형식을 확인할 수 없어요.')+' 홈페이지 접수함 화면에서 직접 확인해 주세요.';
     return false;
   }
-  if(document.querySelector('#modalRoot [data-lead-inbox-list]')!==root)return false;   // 그 사이 창이 바뀌었다
+  if(!leadInboxStillValid(snap,current))return false;
   __webWorkDraft=draft;webWorkPreviewOpen(draft);return true;
 }
 // 미리보기(webWorkPreviewOpen) 안의 접수함 칸 — 지금 상태 · 메모 · 보류/거절/되돌리기 · (이미 등록됐는데 아직 승인 전이면) 승인 표시.
@@ -58347,20 +58404,24 @@ function leadInboxPreviewBind(draft){
 }
 async function leadInboxDecideClick(draft,decision){
   const via=draft.via,box=document.querySelector('#modalRoot [data-lead-inbox-box]'),out=document.getElementById('leadInboxDecideStatus'),memoEl=document.getElementById('leadInboxMemo');
-  if(!box||!via||__leadInbox.busy||__webWorkRegistering)return false;
+  if(!box||!via||__leadInboxDeciding.has(box)||__webWorkRegistering)return false;
   const memo=String(memoEl?memoEl.value:'').trim().slice(0,300);
   if(decision==='거절'&&!memo){if(out)out.textContent='거절은 사유 메모가 꼭 필요해요.';try{if(memoEl)memoEl.focus();}catch(e){}return false;}
   const known=decision==='승인'?leadInboxKnown(via.receiptNo):null;
   const send=decision==='승인'?leadInboxApproveMemo(memo,known&&known.name,known&&known.as?'as':'site'):memo;
+  const snap=leadInboxCapture(),still=()=>document.querySelector('#modalRoot [data-lead-inbox-box]')===box;
   const controls=[...document.querySelectorAll('#modalRoot [data-lead-inbox-box] button,#modalRoot [data-lead-inbox-box] textarea,#modalRoot .mfoot button')];
-  __leadInbox.busy=true;controls.forEach(function(control){control.disabled=true;});if(out)out.textContent='접수함에 \''+decision+'\'(으)로 남기는 중…';
+  __leadInboxDeciding.add(box);controls.forEach(function(control){control.disabled=true;});if(out)out.textContent='접수함에 \''+decision+'\'(으)로 남기는 중…';
   let error=null;
-  try{await leadInboxDecide(via,decision,send);}catch(e){error=e;}
-  finally{__leadInbox.busy=false;controls.forEach(function(control){if(control.isConnected)control.disabled=false;});}
-  const still=document.querySelector('#modalRoot [data-lead-inbox-box]')===box;
-  if(error){if(still&&out)out.textContent=leadInboxMessage(error);return false;}
+  try{await leadInboxDecide(via,decision,send,still);}catch(e){error=e;}
+  finally{__leadInboxDeciding.delete(box);}
+  if(!still())return false;
+  controls.forEach(function(control){control.disabled=false;});
+  if(error&&error.stale)return false;
+  if(error&&error.code==='session-expired'&&!__leadInbox.session&&__leadInbox.url===snap.url){leadInboxLoginView(leadInboxMessage(error));return false;}
+  if(error){if(out&&leadInboxStillValid(snap))out.textContent=leadInboxMessage(error);return false;}
+  if(!leadInboxStillValid(snap))return false;
   __leadInbox.memo[via.leadId]='';toast('📬 접수함에 \''+decision+'\'(으)로 남겼어요');
-  if(!still)return true;
   if(decision==='거절'){leadInboxForgetList();leadInboxView();return true;}   // 목록을 새로 받아 거절한 문의가 빠진 것을 보인다
   if(__webWorkDraft===draft)webWorkPreviewOpen(draft);   // 새 상태로 다시 그린다(보류로 되돌리면 등록 버튼이 생긴다)
   return true;

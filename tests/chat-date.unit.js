@@ -1,0 +1,197 @@
+'use strict';
+
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
+const vm = require('node:vm');
+
+const html = fs.readFileSync(path.join(__dirname, '..', 'index.html'), 'utf8');
+const start = html.indexOf('const HJ_CHAT_PC_DATE_RE=');
+const end = html.indexOf('function hjChatPick()', start);
+assert.ok(start >= 0 && end > start, '채팅 가져오기 파서를 찾을 수 있어야 함');
+const site = '가상테스트 현장';
+const { hjChatParse: parse, hjChatReadFiles: readFiles, hjChatReports: reports } = vm.runInNewContext(
+  html.slice(start, end) + '\n({hjChatParse,hjChatReadFiles,hjChatReports});',
+  { TextDecoder, hjStmtMatch: text => text === site ? [{ name: site, score: 1 }] : [], hjNewSiteName: () => '' },
+);
+
+const stamp = ({ t }) => [
+  t.getFullYear(), t.getMonth() + 1, t.getDate(), t.getHours(), t.getMinutes(),
+];
+
+const invalidDates = [
+  ['2026', '2', '29'],   // 평년 2월 29일
+  ['2024', '2', '30'],   // 윤년 2월 30일
+  ['1900', '2', '29'],   // 100년 배수 평년
+  ['2100', '2', '29'],   // 100년 배수 평년
+  ['2026', '4', '31'],   // 30일 달의 31일
+  ['2026', '3', '0'],    // 0일 (이전 달 말일로 밀림 방지)
+  ['2026', '1', '32'],   // 32일 (다음 달 1일로 밀림 방지)
+  ['2026', '0', '15'],   // 0월 (전년 12월로 밀림 방지)
+  ['2026', '13', '1'],   // 13월 (다음 해 1월로 밀림 방지)
+  ['2026', '100', '1'],  // 날짜처럼 보이는 줄을 정상 메시지에 붙이지 않음
+  ['0000', '1', '1'],    // 연도 하한 미만 (1900년 변환 방지)
+];
+
+// 1. PC: 잘못된 날짜 블록 무효화 및 다음 정상 헤더에서 복구
+for (const [y, mo, d] of invalidDates) {
+  const raw = [
+    `--------------- ${y}년 ${mo}월 ${d}일 일요일 ---------------`,
+    '[테스트] [오전 8:00] 처음 잘못된 블록',
+    '처음 잘못된 둘째 줄',
+    '--------------- 2026년 2월 28일 토요일 ---------------',
+    '[테스트] [오전 9:00] 시작',
+    '시작 둘째 줄',
+    `--------------- ${y}년 ${mo}월 ${d}일 일요일 ---------------`,
+    '[테스트] [오전 9:05] 잘못된 블록 첫 줄',
+    '잘못된 블록 둘째 줄',
+    '[다른이] [오후 2:10] 같은 잘못된 블록 다른 글',
+    '--------------- 2026년 3월 1일 일요일 ---------------',
+    '[테스트] [오전 10:15] 복구',
+    '복구 둘째 줄',
+  ].join('\n');
+  const msgs = parse(raw.normalize('NFD')).msgs;
+  assert.deepEqual(Array.from(msgs, ({ text }) => text), [
+    '시작\n시작 둘째 줄',
+    '복구\n복구 둘째 줄',
+  ]);
+  assert.deepEqual(Array.from(msgs, stamp), [
+    [2026, 2, 28, 9, 0],
+    [2026, 3, 1, 10, 15],
+  ]);
+}
+console.log('PASS PC: 잘못된 날짜 블록 무효화·이어쓰기 차단·정상 헤더 복구');
+
+// 2. 모바일(점 형식·한글 형식): 잘못된 날짜 건너뛰기 및 이어쓰기 끊기
+const mobileFormats = [
+  {
+    name: '모바일 점',
+    head: (y, mo, d) => `${y}. ${mo}. ${d}. 일요일`,
+    msg: (y, mo, d, time, body) => `${y}. ${mo}. ${d}. ${time}, 테스트 : ${body}`,
+  },
+  {
+    name: '모바일 한글',
+    head: (y, mo, d) => `${y}년 ${mo}월 ${d}일 일요일`,
+    msg: (y, mo, d, time, body) => `${y}년 ${mo}월 ${d}일 ${time}, 테스트 : ${body}`,
+  },
+];
+
+for (const fmt of mobileFormats) {
+  for (const [y, mo, d] of invalidDates) {
+    const raw = [
+      fmt.msg('2026', '2', '28', '오전 9:00', '시작'),
+      '시작 둘째 줄',
+      fmt.msg(y, mo, d, '오전 9:05', '잘못된 날짜'),
+      '잘못된 뒤 줄',
+      fmt.msg('2026', '2', '28', '오전 9:10', '중간'),
+      fmt.head(y, mo, d),
+      '잘못된 날짜 머리 뒤 줄',
+      fmt.msg('2026', '3', '1', '오후 1:20', '복구'),
+      '복구 둘째 줄',
+    ].join('\n');
+    const msgs = parse(raw.normalize('NFD')).msgs;
+    assert.deepEqual(Array.from(msgs, ({ text }) => text), [
+      '시작\n시작 둘째 줄',
+      '중간',
+      '복구\n복구 둘째 줄',
+    ]);
+    assert.deepEqual(Array.from(msgs, stamp), [
+      [2026, 2, 28, 9, 0],
+      [2026, 2, 28, 9, 10],
+      [2026, 3, 1, 13, 20],
+    ]);
+  }
+  console.log('PASS ' + fmt.name + ': 잘못된 날짜 건너뛰기·이어쓰기 차단·정상 복구');
+}
+
+// 3. 정상 윤년·연/월 경계값·점/한글 형식·NFD·시각 검증 유지
+const validCases = [
+  { y: '0004', mo: '2', d: '29', time: '오전 9:00', expected: [4, 2, 29, 9, 0] },
+  { y: '0099', mo: '12', d: '31', time: '오전 12:00', expected: [99, 12, 31, 0, 0] },
+  { y: '0999', mo: '12', d: '31', time: '오전 12:00', expected: [999, 12, 31, 0, 0] },
+  { y: '1000', mo: '1', d: '1', time: '오전 12:00', expected: [1000, 1, 1, 0, 0] },
+  { y: '1900', mo: '2', d: '28', time: '오전 9:30', expected: [1900, 2, 28, 9, 30] },
+  { y: '2000', mo: '2', d: '29', time: '오후 12:00', expected: [2000, 2, 29, 12, 0] },
+  { y: '2024', mo: '2', d: '29', time: '오후 3:45', expected: [2024, 2, 29, 15, 45] },
+  { y: '2100', mo: '2', d: '28', time: '오전 11:59', expected: [2100, 2, 28, 11, 59] },
+  { y: '9999', mo: '12', d: '31', time: '오후 11:59', expected: [9999, 12, 31, 23, 59] },
+];
+
+const pcValidRaw = validCases.flatMap(({ y, mo, d, time }, i) => [
+  `--------------- ${y}년 ${mo}월 ${d}일 ---------------`,
+  `[테스트] [${time}] 정상${i}`,
+  '[테스트] [오후 13:00] 시각오류',
+  '시각오류 둘째 줄',
+]).join('\n');
+const pcValidMsgs = parse(pcValidRaw.normalize('NFD')).msgs;
+assert.deepEqual(Array.from(pcValidMsgs, ({ text }) => text), validCases.map((_, i) => `정상${i}`));
+assert.deepEqual(Array.from(pcValidMsgs, stamp), validCases.map(({ expected }) => expected));
+console.log('PASS PC: 정상 윤년·연/월 경계값·시각 검증 유지');
+
+for (const fmt of mobileFormats) {
+  const raw = validCases.flatMap(({ y, mo, d, time }, i) => [
+    fmt.msg(y, mo, d, time, `정상${i}`),
+    fmt.msg(y, mo, d, '오전 0:05', '시각오류'),
+    '시각오류 둘째 줄',
+  ]).join('\n');
+  const msgs = parse(raw.normalize('NFD')).msgs;
+  assert.deepEqual(Array.from(msgs, ({ text }) => text), validCases.map((_, i) => `정상${i}`));
+  assert.deepEqual(Array.from(msgs, stamp), validCases.map(({ expected }) => expected));
+  console.log('PASS ' + fmt.name + ': 정상 윤년·연/월 경계값·시각 검증 유지');
+}
+
+const mixed = parse([
+  '--------------- 2026년 2월 29일 일요일 ---------------',
+  '[테스트] [오전 9:00] 잘못된 PC 날짜',
+  '2026. 3. 1. 오전 9:05, 테스트 : 유효한 모바일',
+  '정상 둘째 줄',
+  '[테스트] [오전 9:10] 여전히 잘못된 PC 날짜',
+  '붙으면 안 되는 줄',
+  '--------------- 2026년 3월 1일 일요일 ---------------',
+  '[테스트] [오전 9:15] PC 복구',
+].join('\n')).msgs;
+assert.deepEqual(Array.from(mixed, ({ text }) => text), ['유효한 모바일\n정상 둘째 줄', 'PC 복구']);
+console.log('PASS 혼합 입력: 잘못된 PC 날짜 구간과 모바일 메시지 격리');
+
+const timeFormats = [
+  {
+    name: 'PC',
+    header: '--------------- 2024년 2월 29일 목요일 ---------------\n',
+    msg: (time, body) => `[테스트] [${time}] ${body}`,
+  },
+  ...mobileFormats.map(format => ({ ...format, header: '', msg: (time, body) => format.msg('2024', '2', '29', time, body) })),
+];
+
+for (const { name, header, msg } of timeFormats) {
+  for (const invalid of ['24:00', '오전 24:00', '오후 24:00', '오전 0:05', '오후 13:05', '오후 11:60', '오전 9:99', '오전 9:000']) {
+    const raw = header + [
+      msg('오전 12:00', '시작'), '정상 둘째 줄',
+      msg(invalid, '오류'), '오류 뒤 줄',
+      msg('오후 12:59', '정오'), msg('오후 11:59', '끝'),
+    ].join('\n');
+    const result = parse(raw).msgs;
+    assert.deepEqual(Array.from(result, ({ text }) => text), ['시작\n정상 둘째 줄', '정오', '끝'], invalid);
+    assert.deepEqual(Array.from(result, stamp), [[2024, 2, 29, 0, 0], [2024, 2, 29, 12, 59], [2024, 2, 29, 23, 59]], invalid);
+  }
+  console.log('PASS ' + name + ': 없는 시각 거부·자정과 정오 보존');
+}
+
+async function checkPhotoReports() {
+  const raw = [
+    '2024. 2. 29. 오전 9:00, 테스트 : 사진 2장',
+    '2024. 2. 30. 오전 9:01, 테스트 : 사진 9장',
+    '무효한 사진 메시지의 둘째 줄',
+    '2024. 2. 29. 오후 24:00, 테스트 : 사진 8장',
+    '2024. 2. 29. 오전 9:05, 테스트 : ' + site,
+  ].join('\n');
+  const file = (name, content) => ({ name, arrayBuffer: async () => new TextEncoder().encode(content).buffer });
+  const chats = await readFiles([
+    file('가상대화.txt', raw),
+    file('없는날짜.txt', '2100. 2. 29. 오전 9:00, 테스트 : 사진 3장'),
+  ]);
+  assert.deepEqual(Array.from(chats, chat => [chat.room, chat.msgs.length]), [['가상대화', 2]]);
+  assert.deepEqual(Array.from(reports(chats), report => [report.n, report.project]), [[2, site]]);
+  console.log('PASS 파일 가져오기와 사진 보고: 정상 사진 묶음의 장수·현장 유지');
+}
+
+checkPhotoReports().catch(error => { console.error(error); process.exitCode = 1; });

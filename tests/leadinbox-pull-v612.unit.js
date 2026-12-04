@@ -29,12 +29,12 @@ let source = process.env.HJ_V612L_BASELINE
   ? execFileSync('git', ['show', process.env.HJ_V612L_BASELINE + ':index.html'], { cwd: ROOT, encoding: 'utf8', maxBuffer: 20 * 1024 * 1024 })
   : fs.readFileSync(path.join(ROOT, 'index.html'), 'utf8');
 const MUT = {
-  'store-password': ["  const result=await leadInboxPost('leadLogin',{adminCode:code},false);", "  await idbSet('lead_inbox_code',code);const result=await leadInboxPost('leadLogin',{adminCode:code},false);"],
+  'store-password': ["  const result=await leadInboxPost('leadLogin',{adminCode:code},false,current);", "  await idbSet('lead_inbox_code',code);const result=await leadInboxPost('leadLogin',{adminCode:code},false,current);"],
   'no-approve': ["    try{if(draft.via&&typeof leadInboxAfterRegister==='function')leadInboxAfterRegister(draft.via,projectName,'site');}catch(e){}   // v613 저장이 끝난 뒤에만 접수함에 '승인'\n", ''],
   'new-request-id': ["if(!LEAD_INBOX_UUID_RE.test(String(requestId||''))){requestId=leadInboxUuid();__leadInbox.req[key]=requestId;}", "{requestId=leadInboxUuid();__leadInbox.req[key]=requestId;}"],
   'register-rejected': ["function leadInboxRegisterAllowed(via){const status=leadInboxStatusOf(via);return status==='신규'||status==='보류'||status==='승인';}", 'function leadInboxRegisterAllowed(via){return true;}'],
   'store-session': ["  __leadInbox.session=session;__leadInbox.statusById={};", "  __leadInbox.session=session;__leadInbox.statusById={};await idbSet('lead_inbox_session',{token:session.token,expiresAt:session.expiresAt});"],
-  'keep-expired': ["    if(code==='session-expired')await leadInboxForgetSession();\n", '']
+  'keep-expired': ["    if(code==='session-expired'&&withSession)leadInboxForgetSession();\n", '']
 };
 const mutation = process.env.HJ_V612L_MUTATION || '';
 if (mutation) {
