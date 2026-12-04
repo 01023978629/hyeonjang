@@ -176,6 +176,28 @@ for (const { name, header, msg } of timeFormats) {
   console.log('PASS ' + name + ': 없는 시각 거부·자정과 정오 보존');
 }
 
+function checkReportContinuation(header, msg, continuation) {
+  const body = '작업 내용 확인했습니다';
+  const raw = header + [msg('오전 9:00', '사진 3장'), msg('오전 9:01', body), continuation, site].join('\n');
+  const chat = parse(raw);
+  assert.deepEqual(Array.from(chat.msgs, ({ text }) => text), ['사진 3장', [body, continuation, site].join('\n')]);
+  assert.deepEqual(Array.from(reports([chat]), report => [report.n, report.project]), [[3, site]]);
+}
+
+// 독립 검토 1. 폰 내보내기 본문에 붙여 넣은 PC 메시지 줄과 그 뒤 현장 글.
+for (const { header, msg } of timeFormats.slice(1)) {
+  checkReportContinuation(header, msg, '[가상 반장] [오전 8:50] 내일 방문 가능한가요?');
+}
+console.log('PASS 모바일: 붙여 넣은 PC 메시지와 사진 보고의 현장 유지');
+
+// 독립 검토 2. 점으로 나눈 긴 숫자 줄은 기기 형식과 관계없이 본문에 둔다.
+for (const { header, msg } of timeFormats) {
+  for (const account of ['3333.01.1234567', '1002.123.456789']) {
+    checkReportContinuation(header, msg, account);
+  }
+}
+console.log('PASS PC·모바일: 점으로 쓴 계좌번호와 사진 보고의 현장 유지');
+
 async function checkPhotoReports() {
   const raw = [
     '2024. 2. 29. 오전 9:00, 테스트 : 사진 2장',

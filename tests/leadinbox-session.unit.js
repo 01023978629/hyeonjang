@@ -29,6 +29,8 @@ async function setup() {
     for (const [, id] of body.matchAll(/\bid="([^"]+)"/g)) {
       elements.set(id, { value: '', disabled: false, textContent: '', focus() {} });
     }
+    const memo = body.match(/<textarea id="leadInboxMemo"[^>]*>([^<]*)<\/textarea>/);
+    if (memo) elements.get('leadInboxMemo').value = memo[1];
     modal = {
       body, elements, filters,
       querySelector: selector => elements.get(selector.slice(1)) || null,
@@ -53,6 +55,7 @@ async function setup() {
         return attr && modal && modal.body.includes(attr[1]) ? modal : null;
       },
       getElementById: id => modal?.elements.get(id) || null,
+      querySelectorAll: () => [],
     },
     fetch: (url, options) => new Promise((resolve, reject) => requests.push({
       url,
@@ -63,7 +66,13 @@ async function setup() {
     })),
   });
   const api = vm.runInContext(
-    html.slice(start, end) + '\n({ state: __leadInbox, leadInboxView, leadInboxFetchList, leadInboxRefresh, leadInboxLogin, leadInboxLogout, leadInboxLoginSubmit, leadInboxDraft, leadInboxAfterRegister });',
+    html.slice(start, end) + '\n' + [
+      'function webWorkPreviewOpen(draft, duplicate) {',
+      '  __webWorkDraft=draft;openModal("",leadInboxPreviewHtml(draft,duplicate));leadInboxPreviewBind(draft);',
+      '}',
+      '({ state: __leadInbox, leadInboxView, leadInboxFetchList, leadInboxRefresh, leadInboxLogin, leadInboxLogout, leadInboxLoginSubmit,',
+      '   leadInboxDraft, leadInboxAfterRegister, leadInboxDecideClick, leadInboxOpenLead, leadInboxStatusOf, leadInboxUseUrl, webWorkPreviewOpen });',
+    ].join('\n'),
     context,
   );
   await window.__hjLeadInboxBootDone;
@@ -90,8 +99,24 @@ async function checkOldList(response, changeServer) {
 }
 
 const settle = () => new Promise(resolve => setImmediate(resolve));
-const list = (key, count) => ({ ok: true, leads: [], counts: { [key]: count } });
+const list = (key, count, leads = []) => ({ ok: true, leads, counts: { [key]: count } });
 const login = token => ({ ok: true, sessionToken: token.token, expiresAt: token.expiresAt });
+const expired = { ok: false, error: 'session-expired' };
+const syntheticLead = { leadId: '00000000-0000-4000-8000-000000000001', status: '신규', message: '합성 문의' };
+
+async function startPreview(initial = syntheticLead) {
+  const app = await setup();
+  app.state.session = session('a');
+  const draft = await app.leadInboxDraft(initial);
+  app.webWorkPreviewOpen(draft);
+  return { app, draft };
+}
+
+function enterMemo(app, text) {
+  const field = app.modal().elements.get('leadInboxMemo');
+  field.value = text;
+  field.oninput();
+}
 
 async function checkReopen() {
   const app = await setup();
@@ -180,9 +205,7 @@ async function checkRelogin(oldReply) {
 async function checkApprovalAfterSessionChange() {
   const app = await setup();
   app.state.session = session('a');
-  const { via } = await app.leadInboxDraft({
-    leadId: '00000000-0000-4000-8000-000000000001', status: '신규', message: '합성 문의',
-  });
+  const { via } = await app.leadInboxDraft(syntheticLead);
   const approval = app.leadInboxAfterRegister(via, '가상 현장', 'site');
   assert.equal(app.requests[0].body.action, 'leadDecide');
   const logout = app.leadInboxLogout();
@@ -196,9 +219,160 @@ async function checkApprovalAfterSessionChange() {
   assert.deepEqual(app.toasts, []);
   assert.equal(app.state.session.token, session('b').token);
   assert.deepEqual(Object.keys(app.state.statusById), []);
-  assert.equal(await app.leadInboxAfterRegister(via, '가상 현장', 'site'), false);
+  assert.deepEqual(Object.keys(app.state.req), [], '옛 세션에 도착한 판정 응답도 요청 ID를 비운다');
+  const again = app.leadInboxAfterRegister(via, '가상 현장', 'site');
   assert.equal(app.requests.length, 3, '이전 세션에서 연 문의는 새 세션으로 승인 요청을 보내지 않는다');
+  assert.equal(await again, false);
 }
+
+// 독립 검토 3. 서버가 기록한 뒤 미리보기를 닫아도 다음 판정은 새 ID를 쓴다.
+async function checkDecideAfterClose(first, opposite, initial) {
+  const { app, draft } = await startPreview({ ...syntheticLead, status: initial });
+  const recorded = new Map();
+  let status = initial, memo = '';
+  function reply(request) {
+    const { requestId, decision, memo: sentMemo } = request.body.payload;
+    const duplicate = recorded.has(requestId);
+    if (!duplicate) {
+      recorded.set(requestId, decision);
+      status = decision;
+      memo = sentMemo;
+    }
+    request.reply({ ok: true, lead: { status }, duplicate });
+  }
+  enterMemo(app, '가상 사유 A');
+  const pending = app.leadInboxDecideClick(draft, first);
+  const firstRequest = app.requests[0];
+  app.closeModal();
+  reply(firstRequest);
+  assert.equal(await pending, false);
+  assert.equal(status, first);
+  assert.deepEqual(Object.keys(app.state.req), []);
+  assert.deepEqual(app.toasts, [], '닫은 미리보기의 판정 완료 안내는 표시하지 않는다');
+
+  const secondDraft = await app.leadInboxDraft({ ...syntheticLead, status });
+  app.webWorkPreviewOpen(secondDraft);
+  enterMemo(app, '가상 사유 전환');
+  const next = app.leadInboxDecideClick(secondDraft, opposite);
+  reply(app.requests[1]);
+  assert.equal(await next, true);
+  assert.equal(status, opposite);
+  if (opposite === '거절') {
+    assert.equal(app.requests.at(-1).body.action, 'leadList');
+    app.requests.at(-1).reply(list('신규', 0));
+    await settle();
+  }
+
+  const thirdDraft = await app.leadInboxDraft({ ...syntheticLead, status });
+  app.webWorkPreviewOpen(thirdDraft);
+  enterMemo(app, '가상 사유 B');
+  const retry = app.leadInboxDecideClick(thirdDraft, first);
+  const thirdRequest = app.requests.at(-1);
+  assert.equal(thirdRequest.body.action, 'leadDecide');
+  assert.notEqual(thirdRequest.body.payload.requestId, firstRequest.body.payload.requestId);
+  reply(thirdRequest);
+  assert.equal(await retry, true);
+  assert.equal(status, first);
+  assert.equal(memo, '가상 사유 B');
+}
+
+async function checkDuplicateMismatch() {
+  const { app, draft } = await startPreview();
+  enterMemo(app, '다시 확인할 가상 메모');
+  const lost = app.leadInboxDecideClick(draft, '보류');
+  app.requests[0].fail();
+  assert.equal(await lost, false);
+  const retry = app.leadInboxDecideClick(draft, '보류');
+  assert.equal(app.requests[1].body.payload.requestId, app.requests[0].body.payload.requestId, '응답을 잃으면 같은 ID로 재시도');
+  app.requests[1].reply({ ok: true, duplicate: true, lead: { status: '거절' } });
+  assert.equal(await retry, false);
+  assert.equal(app.leadInboxStatusOf(draft.via), '거절');
+  assert.deepEqual(Object.keys(app.state.req), []);
+  assert.deepEqual(app.toasts, []);
+  assert.match(app.modal().elements.get('leadInboxDecideStatus').textContent, /목록을 새로고침/);
+  assert.equal(app.state.memo[draft.via.leadId], '다시 확인할 가상 메모');
+}
+
+// 독립 검토 4·8. 현장 등록 중 다시 연 목록이 승인 전의 행을 읽은 두 응답 순서.
+async function checkApprovalAcrossList(approvalFirst) {
+  const { app, draft } = await startPreview();
+  app.closeModal();
+  const approval = app.leadInboxAfterRegister(draft.via, '가상 현장', 'site');
+  assert.equal(app.requests[0].body.action, 'leadDecide');
+  app.leadInboxView();
+  assert.equal(app.requests[1].body.action, 'leadList');
+  const replyApproval = () => app.requests[0].reply({ ok: true, lead: { status: '승인' } });
+  const replyList = () => app.requests[1].reply(list('신규', 1, [syntheticLead]));
+  if (approvalFirst) {
+    replyApproval();
+    assert.equal(await approval, true);
+    replyList();
+    await settle();
+  } else {
+    replyList();
+    await settle();
+    assert.equal(app.state.leads[0].status, '신규');
+    replyApproval();
+    assert.equal(await approval, true);
+  }
+  assert.equal(app.state.leads[0].status, '승인');
+  assert.equal(app.leadInboxStatusOf(draft.via), '승인');
+  assert.match(app.toasts[0], /접수함에도 '승인'으로 표시/);
+  const reopened = await app.leadInboxDraft(app.state.leads[0]);
+  app.webWorkPreviewOpen(reopened, true);
+  assert.match(app.modal().body, /data-lead-inbox-state="승인"/);
+  assert.doesNotMatch(app.modal().body, /data-lead-inbox-decide="승인"/);
+}
+
+// 독립 검토 5. 승인에서 먼저 만료 처리한 뒤 늦은 목록도 열린 창을 로그인으로 보낸다.
+async function checkExpiryWhileLoading() {
+  const { app, draft } = await startPreview();
+  enterMemo(app, '등록 뒤에도 남길 가상 메모');
+  app.closeModal();
+  const approval = app.leadInboxAfterRegister(draft.via, '가상 현장', 'site');
+  app.leadInboxView();
+  assert.match(app.modal().body, /data-lead-inbox-list="loading"/);
+  app.requests[0].reply(expired);
+  assert.equal(await approval, false);
+  assert.equal(app.state.session, null);
+  assert.equal(app.state.memo[draft.via.leadId], '등록 뒤에도 남길 가상 메모');
+  assert.match(app.toasts[0], /로그인이 만료돼/);
+  app.requests[1].reply(expired);
+  await settle();
+  assert.match(app.modal().body, /data-lead-inbox-login/);
+  assert.match(app.modal().body, /접수함 로그인이 만료됐어요/);
+  assert.equal(app.requests.length, 2, '새로고침을 눌러 다시 요청할 필요가 없다');
+}
+
+// 독립 검토 6. 보류에 실패해도 재로그인 후 같은 문의의 메모를 이어 쓴다.
+async function checkMemoAfterExpiry() {
+  const { app, draft } = await startPreview();
+  enterMemo(app, '가상 고객 통화 후 결정');
+  const pending = app.leadInboxDecideClick(draft, '보류');
+  app.requests[0].reply(expired);
+  assert.equal(await pending, false);
+  assert.match(app.modal().body, /data-lead-inbox-login/);
+  app.modal().elements.get('leadInboxCode').value = 'synthetic-admin';
+  const relogin = app.leadInboxLoginSubmit();
+  app.requests[1].reply(login(session('b')));
+  assert.equal(await relogin, true);
+  app.requests[2].reply(list('신규', 1, [syntheticLead]));
+  await settle();
+  assert.equal(await app.leadInboxOpenLead(draft.via.leadId), true);
+  assert.equal(app.modal().elements.get('leadInboxMemo').value, '가상 고객 통화 후 결정');
+  app.leadInboxUseUrl(inboxUrl('A'));
+  assert.equal(app.state.memo[draft.via.leadId], '가상 고객 통화 후 결정');
+  app.leadInboxUseUrl(inboxUrl('B'));
+  assert.deepEqual(Object.keys(app.state.memo), [], '다른 접수함 주소에는 메모를 넘기지 않는다');
+}
+
+let finished = false;
+process.on('exit', code => {
+  if (!finished && code === 0) {
+    console.error('접수함 시험이 끝까지 실행되지 않았습니다.');
+    process.exitCode = 1;
+  }
+});
 
 async function main() {
   const responses = [
@@ -224,7 +398,15 @@ async function main() {
   await checkRelogin(request => request.reply(login(session('a'))));
   await checkRelogin(request => request.reply({ ok: false, error: 'invalid-credentials' }));
   await checkApprovalAfterSessionChange();
-  console.log('11/11 PASS: 창 재열기·연속 필터·실패 뒤 늦은 답·재로그인·등록 뒤 승인 격리');
+  await checkDecideAfterClose('보류', '거절', '신규');
+  await checkDecideAfterClose('거절', '보류', '보류');
+  await checkDuplicateMismatch();
+  await checkApprovalAcrossList(false);
+  await checkApprovalAcrossList(true);
+  await checkExpiryWhileLoading();
+  await checkMemoAfterExpiry();
+  finished = true;
+  console.log('18/18 PASS: 접수함 창·세션 격리, 판정 재시도, 승인과 목록 응답 순서, 만료 뒤 로그인·메모');
 }
 
 main().catch(error => { console.error(error); process.exitCode = 1; });
