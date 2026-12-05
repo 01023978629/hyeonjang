@@ -5,7 +5,22 @@ const fs = require('node:fs');
 const path = require('node:path');
 const vm = require('node:vm');
 
-const html = fs.readFileSync(path.join(__dirname, '..', 'index.html'), 'utf8');
+const MUT = {
+  'date-no-range': ['(m=line.trim().match(HJ_CHAT_MOBILE_DATE_RE))&&+m[1]>=1&&+m[1]<=12&&+m[2]>=1&&+m[2]<=31', '(m=line.trim().match(HJ_CHAT_MOBILE_DATE_RE))'],
+  'date-no-lookahead': ['if(HJ_CHAT_MOBILE_RE.test(next)||HJ_CHAT_MOBILE_SYS_RE.test(next)||HJ_CHAT_PC_MSG_RE.test(next)){last=null;return;}', 'last=null;return;'],
+  'date-no-header': ['if(HJ_CHAT_MOBILE_RE.test(next)||HJ_CHAT_MOBILE_SYS_RE.test(next)||HJ_CHAT_PC_MSG_RE.test(next)){last=null;return;}', ''],
+  'date-no-system': ['HJ_CHAT_MOBILE_SYS_RE.test(next)||', ''],
+  'system-any-time': [String.raw`\s*(?:오전|오후)\s*\d+:\d+[,:]\s/`, String.raw`\s*(?:오전|오후)?\s*\d+:\d+/`],
+  'date-wide-month-day': [String.raw`\s*(\d{1,2})(?:월|\.)\s*(\d{1,2})(?:일|\.)?`, String.raw`\s*(\d{1,3})(?:월|\.)\s*(\d{1,3})(?:일|\.)?`],
+};
+let html = fs.readFileSync(path.join(__dirname, '..', 'index.html'), 'utf8');
+const mutation = process.env.HJ_V637_MUTATION;
+if (mutation) {
+  assert.ok(MUT[mutation], 'unknown mutation ' + mutation);
+  const [from, to] = MUT[mutation];
+  assert.equal(html.split(from).length, 2, 'mutation anchor ' + mutation);
+  html = html.replace(from, () => to);
+}
 const start = html.indexOf('const HJ_CHAT_PC_DATE_RE=');
 const end = html.indexOf('function hjChatPick()', start);
 assert.ok(start >= 0 && end > start, '채팅 가져오기 파서를 찾을 수 있어야 함');
@@ -90,11 +105,9 @@ for (const fmt of mobileFormats) {
       '복구 둘째 줄',
     ].join('\n');
     const msgs = parse(raw.normalize('NFD')).msgs;
-    // 날짜 머리줄은 월·일이 1~2자리다. 3자리 칸까지 끊으면 점으로 구분한 치수와 뒤 본문을 잃는다.
-    const middle = mo.length > 2 || d.length > 2 ? `중간\n${fmt.head(y, mo, d)}\n잘못된 날짜 머리 뒤 줄` : '중간';
     assert.deepEqual(Array.from(msgs, ({ text }) => text), [
       '시작\n시작 둘째 줄',
-      middle,
+      `중간\n${fmt.head(y, mo, d)}\n잘못된 날짜 머리 뒤 줄`,
       '복구\n복구 둘째 줄',
     ]);
     assert.deepEqual(Array.from(msgs, stamp), [
@@ -207,6 +220,40 @@ for (const { header, msg } of timeFormats) {
   }
 }
 console.log('PASS PC·모바일: 3자리 숫자 이어 줄과 사진 보고의 현장 유지');
+
+for (const { header, msg } of timeFormats) {
+  for (const line of ['2026.12.8', '2026. 12. 8.', '2026년 12월 8일 월요일', '1200.60.90', '2400.12.30']) {
+    checkReportContinuation(header, msg, line);
+  }
+}
+console.log('PASS PC·모바일: 본문 가운데 날짜·짧은 숫자 이어 줄 15건과 사진 보고의 현장 유지');
+
+for (const { header, msg } of timeFormats) {
+  const first = msg('오전 9:00', '사진 3장'), second = msg('오전 9:01', site);
+  for (const line of ['2024. 02. 29.', '2024년 2월 29일 목요일', '2024.2.29']) {
+    const chat = parse((header + [first, line, '', '  ', second].join('\n')).normalize('NFD'));
+    assert.deepEqual(Array.from(chat.msgs, ({ text }) => text), ['사진 3장', site], line);
+  }
+  for (const line of ['1200.60.90', '2024.0.1', '2024.1.0', '2024.1.32', '2024.002.029']) {
+    const chat = parse(header + [first, line, '', second].join('\n'));
+    assert.deepEqual(Array.from(chat.msgs, ({ text }) => text), [`사진 3장\n${line}`, site], line);
+  }
+}
+console.log('PASS PC·모바일: 다음 메시지 앞 정상 머리줄 9건·범위/자리수 밖 숫자 줄 15건');
+
+// 클로드 4차 검토: 날짜 머리줄 바로 뒤가 알림 줄('…님이 들어왔습니다')이어도 머리줄 — 앞날 마지막 '사진' 글을 지킨다.
+for (const { name, msg } of timeFormats.slice(1)) {
+  const head = name === '모바일 점' ? '2024. 3. 1. 금요일' : '2024년 3월 1일 금요일';
+  for (const notice of ['2024. 3. 1. 오전 8:00: 가상님이 들어왔습니다.', '2024년 3월 1일 오후 8:00, 가상님이 나갔습니다.']) {
+    const chat = parse([msg('오후 11:50', '사진 3장'), head, notice, ''].join('\n'));
+    assert.deepEqual(Array.from(chat.msgs, ({ text }) => text), ['사진 3장'], name + ' ' + notice);
+  }
+}
+// 본문 속 날짜 줄 뒤에 시각이 적힌 일정 줄(오전·오후나 쉼표 없음)은 그대로 본문.
+for (const { header, msg } of timeFormats) {
+  checkReportContinuation(header, msg, '2026.12.8\n2026.12.9 10:00 철거 시작');
+}
+console.log('PASS 모바일: 날짜 머리줄 뒤 알림 줄 4건 · 본문 속 날짜 뒤 일정 줄 3건');
 
 async function checkPhotoReports() {
   const raw = [
