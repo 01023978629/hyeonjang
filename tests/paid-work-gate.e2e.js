@@ -115,7 +115,9 @@ for(const name of ['commercialNow','validateCommercialApproval','issueCommercial
 
   assert.equal((source.match(/idbSet\s*\(\s*['"]appState['"]/g)||[]).length,0,'all appState writers use the central guarded path');
   for(const name of ['persistLocal','relayLoadDriveFiles','officeIntakePersistNow'])assert.match(extractFunction(name),/guardedPersistCurrentState/);
-  assert.match(source,/pagehide[^\n]*guardedPersistCurrentState/);assert.match(source,/visibilitychange[^\n]*guardedPersistCurrentState/);
+  // v638 숨김·닫기 저장은 persistOnHide 하나로 묶였다 — 그 함수가 문지기 저장을 부르고, 두 사건이 그 함수를 부르는지 본다
+  assert.match(source,/function persistOnHide\(\)\{\n[^\n]*guardedPersistCurrentState\(/);
+  assert.match(source,/pagehide[^\n]*persistOnHide/);assert.match(source,/visibilitychange[^\n]*persistOnHide\(/);
   assert.doesNotMatch(extractFunction('serializeData'),/officeIntakeData\s*\(/,'candidate serialization must not normalize or mutate live office intake state');
   assert.doesNotMatch(extractFunction('validatePaidSerializedState'),/applyData\s*\(|officeIntakeData\s*\(|\bstate\s*=/,'candidate validation is pure');
   assert.match(extractFunction('resolvePaidCommitState'),/readPaidCommitSnapshot\s*\(/,'boot resolution reads one IndexedDB snapshot helper');

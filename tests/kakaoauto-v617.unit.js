@@ -29,17 +29,24 @@ const MUT = {
   'no-via-check': ["  if(!ap||typeof ap!=='object'||!HJ_KAKAO_AUTO_VIA.has(ap.via))return false;", "  if(!ap||typeof ap!=='object')return false;"],
   'no-age-check': ['  if(t>n+10*60*1000||n-t>HJ_KAKAO_AUTO_DAYS*86400000)return false;\n', '\n'],
   'any-tool': ['  if(!HJ_KAKAO_AUTO_TOOLS.has(q.tool))return false;\n', '\n'],
-  'link-auto': ["    if(r.via==='link')return 0;", '    if(false)return 0;'],
-  'staff-auto': ["    if(typeof hjStaffOn==='function'&&hjStaffOn())return 0;\n", '\n'],
+  'link-auto': ["  if(r.via==='link')return 0;", '  if(false)return 0;'],
+  'staff-auto': [
+    ['  if(hjStaffOn())return 0;', ''],
+    ['if(state._demo||hjStaffOn()||__appVersionUpdating)return 0;', 'if(state._demo||__appVersionUpdating)return 0;'],
+    ['!__hjKakaoPending&&!state._demo&&!hjStaffOn()&&!__tabStale', '!__hjKakaoPending&&!state._demo&&!__tabStale']
+  ],
   'no-dup-check': ["        if(q.tool==='add_schedule'&&hjKakaoSchHas(a)){same++;}", "        if(false){same++;}"],
   'no-done': ['filter(q=>q&&!done.has(q.id)&&hjKakaoAutoOk(q,now))', 'filter(q=>q&&hjKakaoAutoOk(q,now))'],
   'mark-on-fail': ["e&&e.message||e);}catch(_){}continue;}", 'e&&e.message||e);}catch(_){}}'],
   'allday-ignored': ["time:(a.allDay===true&&!a.time)?'':String(a.time||'09:00').slice(0,5)", "time:String(a.time||'09:00').slice(0,5)"],
-  'no-max': ['.slice(0,HJ_KAKAO_AUTO_MAX);', ';']
+  'no-max': ['.slice(0,HJ_KAKAO_AUTO_MAX-selected);', ';']
 };
 if (process.env.HJ_V617_KAKAO_MUTATION) {
   const m = MUT[process.env.HJ_V617_KAKAO_MUTATION]; assert.ok(m, 'unknown mutation ' + process.env.HJ_V617_KAKAO_MUTATION);
-  assert.equal(html.split(m[0]).length, 2, 'mutation anchor ' + process.env.HJ_V617_KAKAO_MUTATION); html = html.replace(m[0], () => m[1]);
+  for (const [from,to] of Array.isArray(m[0]) ? m : [m]) {
+    assert.equal(html.split(from).length, 2, 'mutation anchor ' + from);
+    html = html.replace(from, () => to);
+  }
 }
 
 function any(name) {

@@ -29,12 +29,12 @@ let source = process.env.HJ_V612L_BASELINE
   ? execFileSync('git', ['show', process.env.HJ_V612L_BASELINE + ':index.html'], { cwd: ROOT, encoding: 'utf8', maxBuffer: 20 * 1024 * 1024 })
   : fs.readFileSync(path.join(ROOT, 'index.html'), 'utf8');
 const MUT = {
-  'store-password': ["  const result=await leadInboxPost('leadLogin',{adminCode:code},false);", "  await idbSet('lead_inbox_code',code);const result=await leadInboxPost('leadLogin',{adminCode:code},false);"],
+  'store-password': ["  const result=await leadInboxPost('leadLogin',{adminCode:code},false,current);", "  await idbSet('lead_inbox_code',code);const result=await leadInboxPost('leadLogin',{adminCode:code},false,current);"],
   'no-approve': ["    try{if(draft.via&&typeof leadInboxAfterRegister==='function')leadInboxAfterRegister(draft.via,projectName,'site');}catch(e){}   // v613 저장이 끝난 뒤에만 접수함에 '승인'\n", ''],
   'new-request-id': ["if(!LEAD_INBOX_UUID_RE.test(String(requestId||''))){requestId=leadInboxUuid();__leadInbox.req[key]=requestId;}", "{requestId=leadInboxUuid();__leadInbox.req[key]=requestId;}"],
   'register-rejected': ["function leadInboxRegisterAllowed(via){const status=leadInboxStatusOf(via);return status==='신규'||status==='보류'||status==='승인';}", 'function leadInboxRegisterAllowed(via){return true;}'],
   'store-session': ["  __leadInbox.session=session;__leadInbox.statusById={};", "  __leadInbox.session=session;__leadInbox.statusById={};await idbSet('lead_inbox_session',{token:session.token,expiresAt:session.expiresAt});"],
-  'keep-expired': ["    if(code==='session-expired')await leadInboxForgetSession();\n", '']
+  'keep-expired': ["    if(code==='session-expired'&&withSession)leadInboxForgetSession();\n", '']
 };
 const mutation = process.env.HJ_V612L_MUTATION || '';
 if (mutation) {
@@ -80,7 +80,8 @@ function ROWS() {
   return [
     row(1, 'interior', '신규', { name: '최인테', phone: '010-2222-3333', service: '인테리어', type: '주거', region: '대전 유성구 노은동', works: '욕실, 주방', memo: '실측 상담 원합니다.\n주말 가능해요.', source: 'website' }),
     row(2, 'leak', '신규', { name: '(이름 없음)', phone: '010-4444-5555', service: '누수', type: '누수', region: '대전 서구 둔산동', symptoms: '아랫집 천장 물자국, 계량기 움직임', source: 'leak-page', emailDelivered: 'N',
-      receivedAt: 'Thu Nov 19 2026 11:20:00 GMT+0900 (Korean Standard Time)' }),   // 시트가 날짜로 바꿔 String(Date) 로 온 꼴
+      receivedAt: 'Thu Nov 19 2026 11:20:00 GMT+0900 (Korean Standard Time)',
+      updatedAt: 'Thu Nov 19 2026 11:20:00 GMT+0900 (Korean Standard Time)' }),   // 시트가 날짜로 바꿔 String(Date) 로 온 꼴
     row(3, 'as', '신규', { name: '김하자', phone: '010-1234-5678', service: '인테리어', type: 'A/S', region: '대전 서구 둔산동 수정타운아파트', memo: '욕실 타일 줄눈이 들떴어요.', source: 'website' }),
     row(4, 'office', '보류', { name: '(이름 없음)', phone: '070-1234-5678', service: '관리사무소', type: '관리사무소 30일 시험운영', region: '대전 중구', source: 'office-pilot' }),
     row(5, 'interior', '거절', { message: MSG.interior.replace('최인테', '거절된손님').replace('010-2222-3333', '010-9999-0000'), name: '거절된손님', phone: '010-9999-0000', service: '인테리어' }),
@@ -279,7 +280,9 @@ async function test(name, fn) { await fn(); passed++; console.log('PASS leadinbo
     const call = ctx.__server.calls.at(-1);
     assert.equal(call.body.action, 'leadList'); assert.deepEqual(call.body.payload, { status: '전체' }); assert.match(call.body.sessionToken, /^TESTSESSION/);
     assert.equal(leads.length, 5, 'row with a bad leadId is dropped');
-    assert.deepEqual(Object.keys(leads[0]).sort(), ['emailDelivered', 'leadId', 'memo', 'message', 'name', 'phone', 'receiptNo', 'receivedAt', 'region', 'service', 'status', 'symptoms', 'type', 'works']);
+    assert.deepEqual(Object.keys(leads[0]).sort(), ['emailDelivered', 'leadId', 'memo', 'message', 'name', 'phone', 'receiptNo', 'receivedAt', 'region', 'service', 'status', 'symptoms', 'type', 'updatedAt', 'works']);
+    assert.equal(leads[0].updatedAt, 0, 'missing server time leaves the request-order fallback');
+    assert.equal(leads[1].updatedAt, Date.parse('2026-11-19T02:20:00.000Z'), 'server time survives the sheet Date format');
     assert.deepEqual(JSON.parse(JSON.stringify(run(ctx, '__leadInbox.counts'))), { '신규': 4, '보류': 1, '승인': 0, '거절': 1 });
     assert.match(run(ctx, `leadInboxWhen(${JSON.stringify(leads[1].receivedAt)})`), /11/, 'String(Date) from the sheet still reads');
     const text = run(ctx, `leadInboxMailText(leadInboxFind(${JSON.stringify(ID(1))}))`);

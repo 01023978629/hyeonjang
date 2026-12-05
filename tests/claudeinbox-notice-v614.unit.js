@@ -301,7 +301,7 @@ async function test(name, fn) { await fn(); passed++; console.log('PASS claudein
 
   // 앱 시작 꼬리 — '부팅 때 연결'은 설정 복원 순간에 찍힌 값(__hjRelayConfigDone.ready)으로만 켠다(그 뒤 붙인 연결로 켜지지 않게)
   const tail = html.split('\n').find(l => l.includes('__hjCinboxArmed=true;')) || '';
-  assert.ok(tail.includes('Promise.all([window.__hjRelayConfigDone,window.__hjRelayBootDone])') && tail.includes('if(!(r&&r[0]&&r[0].ready&&relayReady()))return;__hjCinboxArmed=true;'),
+  assert.ok(html.includes('Promise.all([window.__hjRelayConfigDone,window.__hjRelayBootDone])') && tail.includes('if(relay&&relay[0]&&relay[0].ready&&relayReady()){__hjCinboxArmed=true;'),
     '부팅 꼬리 — 설정 복원 순간의 ready 로만 켠다 ' + tail.slice(0, 160));
   assert.equal(writes, fetchAtBoot, '바깥 요청 없음');
   assert.deepEqual(relayOdd, [], '중계에는 문서 목록·요청 파일 내려받기만');
