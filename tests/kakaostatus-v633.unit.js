@@ -32,7 +32,7 @@ const MUT = {
   'fix-pc-always': ["fix:P.fix||(D&&D.ask?'folder':'pc')}", "fix:P.fix||'pc'}"],
   'fail-not-recorded': ["      }catch(e){failed.set(q.id,{st:'fail',", "      }catch(e){({st:'fail',"],
   'no-mask': ['const why=hjStmtApplyMask(String(h&&h.why||', 'const why=(String(h&&h.why||'],
-  'no-held-save': ['    const heldChanged=!!held&&hjKakaoHeldSave(held,failed,r);', '    const heldChanged=false;'],
+  'no-held-save': ['    const heldChanged=!!held&&!__hjKakaoPending&&!state._demo&&hjKakaoHeldSave(held,failed,r);', '    const heldChanged=false;'],
   'wait-overwrites': ["  if(n.st==='wait')return e.st==='hold'||e.st==='fail'||(e.st==='wait'&&e.dev==='folder');", "  if(n.st==='wait')return false;"],
   'hold-overwrites': ["  if(n.st==='hold')return e.dev==='folder'&&(e.st==='hold'||e.st==='fail');", "  if(n.st==='hold')return false;"],
   'always-write': ['  if(e.st===n.st&&e.why===n.why&&e.fix===n.fix)return true;\n  if(n.dev', '  if(n.dev'],
@@ -44,7 +44,7 @@ const MUT = {
   'no-fix-button': ["      (fix==='stmt_review'&&q.tool==='stmt_apply'?fixBtn(i,'stmt_review','📑 반영 열기')", "      (false?fixBtn(i,'stmt_review','📑 반영 열기')"],
   'notice-soon': ['return (all||hjClaudeInboxPending()).filter(x=>!x.s||Object.prototype.hasOwnProperty.call(held,x.id));', 'return (all||hjClaudeInboxPending()).slice();'],
   'notice-wait-word': ["'<b data-claude-inbox-stuck=\"'+d.stuck+'\" style=\"display:block\">📲 카톡에서 승인한 요청 '+d.stuck+'건이 아직 안 들어갔어요</b>'", "'<b data-claude-inbox-stuck=\"'+d.stuck+'\" style=\"display:block\">🤖 카톡봇·클로드 요청 '+d.stuck+'건이 승인을 기다려요</b>'"],
-  'link-held': ["    if(r.via==='link')return 0;", '    if(false)return 0;']
+  'link-held': ["  if(r.via==='link')return 0;", '  if(false)return 0;']
 };
 if (process.env.HJ_V633_KAKAO_MUTATION) {
   const m = MUT[process.env.HJ_V633_KAKAO_MUTATION]; assert.ok(m, 'unknown mutation ' + process.env.HJ_V633_KAKAO_MUTATION);

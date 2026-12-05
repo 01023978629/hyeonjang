@@ -34,7 +34,7 @@ const MUT = {
   'no-loop-guard': ['    if(tries>=HJ_VER_AUTO_TRIES){if(__verBannerFor!==s.server)appVersionBanner(s.server);return false;}', ''],
   'notice-any': ["    if(!rec||rec.to!==APP_BUILD)return '';\n", "    if(!rec)return '';\n"],
   'no-wiring': ['setInterval(()=>{hjVerIdleTick();},60*1000);', ''],
-  'ignore-busy-flags': ["    if(window.__hjScanBusy||window.__hjScanDirtyDeferred||window.__hjPzBusy||__relayFlushing||__hjOutboxFlushing)return '작업 중';", '    if(false)return;'],
+  'ignore-busy-flags': ["    if(window.__hjScanBusy||window.__hjScanDirtyDeferred||__hjPhotoScanBusy||window.__hjPzBusy||__relayFlushing||__hjOutboxFlushing)return '작업 중';", '    if(false)return;'],
   'ignore-editing': ["    if(relayEditingNow())return '편집 중';", '    if(false)return;'],
   'no-resume-reset': ["    if(gap>HJ_VER_RESUME_GAP_MS&&document.visibilityState!=='hidden'){__hjLastInputAt=now;return false;}", '    if(false){}'],
   'record-before-update': ["    if(!(await appVersionUpdate())){window.__hjVerAutoRun=false;return false;}", '    try{localStorage.setItem(HJ_VER_AUTO_KEY,JSON.stringify({to:s.server,tries:tries+1}));}catch(e){}if(!(await appVersionUpdate())){window.__hjVerAutoRun=false;return false;}'],

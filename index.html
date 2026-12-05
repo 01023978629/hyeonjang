@@ -1462,7 +1462,7 @@ function requireEditMode(action){
 }
 
 const state={dirHandle:null,files:[],projects:[],activeProject:null,tab:'dashboard',search:'',lastMove:null,geocode:true,dirty:false,quotes:[],editingQuote:null,schedule:[],calendarImports:[],contacts:[]};
-function directOrganizedRoot(){return !!(state.dirHandle&&String(state.dirHandle.name||'')==='_정리완료');}
+function directOrganizedRoot(dir=state.dirHandle){return !!(dir&&String(dir.name||'')==='_정리완료');}
 function scanRootPrefix(){return directOrganizedRoot()?'_정리완료/':'';}
 function directRootCarry(files){return directOrganizedRoot()?(Array.isArray(files)?files:[]).filter(f=>f&&!String(f.prefix||'').startsWith('_정리완료/')):[];}
 // 공급자 고정 정보 + 계좌 목록 (만물인테리어)
@@ -1947,7 +1947,9 @@ function parseCard(text){
 
 /* ---------- 폴더 연결 ---------- */
 function setMountedDirectory(dir){
+  __hjPhotoDir=null;__hjPhotoFirst=false;
   state.dirHandle=dir;rememberDir(dir);
+  const bar=$('#restoreBar');if(bar)bar.style.display='none';
   const direct=directOrganizedRoot();
   $('#mountName').textContent=direct?'📁 _정리완료 (사진 연결)':'📁 '+dir.name;
   $('#mountHint').textContent=direct?'정리완료 사진을 연결하는 중… 상위 저장자료는 그대로 유지합니다.':'연결됨. 스캔 중…';
@@ -2064,6 +2066,9 @@ async function hjScanDirRun(){
   // v557 정리한 사진(정리 표시)은 PC 에 파일이 남아 있어도 다시 들이지 않는다 — _현장.json 이 없어 applyData 를 안 거친 경우까지
   try{const h=hjTombHide(state.files,_preSaved,state.photoTombs);if(h.hidden){state.files=h.files;window.__photoTombSkipped=(window.__photoTombSkipped||0)+h.hidden;}}catch(e){}
   await settleScannedPhotoCopies(); // 경로별 저장 배정을 모두 복원한 뒤에만 동일 원본을 확인한다.
+  // v638 손으로 다시 읽어 찾은 새 현장 사진도 저장한다. 현장·세대는 요청으로 배정한다.
+  const previousPaths=new Set(_preSaved.map(f=>fileEditKey(f.prefix,f.name)));
+  if(state.files.some(f=>f.handle&&f.kind==='photo'&&isMediaExt(f.ext)&&f.prefix.startsWith('현장사진/')&&!previousPaths.has(fileEditKey(f.prefix,f.name))))markDirty();
   // [v101 BUG-2/3] 자가치유: 앱 파일·보관함 항목이 색인에 남아 있으면 제거
   try{
     const _b4=(state.files||[]).length;
@@ -2083,7 +2088,182 @@ async function hjScanDirRun(){
   if(directOrganizedRoot())$('#btnSave').disabled=true;
   $('#btnOcrAll').disabled=false;render();const _empty=window.__scanEmptySkipped||0,_tombN=window.__photoTombSkipped||0;   // v557
   toast(state.files.length+'개 파일 분류 완료'+(_kept?' · 기존 배정 '+_kept+'건 유지':'')+(_org?' · 현장·공정 '+_org+'건 복구':'')+_orgSkip+(_tombN?' · 정리한 사진 '+_tombN+'장은 다시 넣지 않음':'')+(_empty?' · 내용 없는 0바이트 사진 '+_empty+'개 건너뜀':''));setTimeout(()=>aiAutoOrgOffer('scan'),600);setTimeout(()=>{try{quoteAutoAssignOffer();}catch(e){}},1400);setTimeout(()=>{try{hjEstimateAutoRead({silent:true,from:'scan'});}catch(e){}},900);   // v521 견적서만 배경 자동 읽기
+  if(!directOrganizedRoot())hjPhotoScanMarkAt();
   return true;
+}
+
+/* v638 기억한 폴더에서는 파일을 읽기만 한다. 목록 후보는 서버·폴더가 바뀌지 않은 경우에만 한 번에 넣는다. */
+const HJ_PHOTO_SCAN_MS=5*60*1000,HJ_PHOTO_SCAN_AT_KEY='hj_photo_scan_at';
+const HJ_PHOTO_SCAN_LIMIT_MS=60*1000,HJ_PHOTO_FILE_LIMIT_MS=10*1000;
+const HJ_PHOTO_READ_TIMEOUT=Symbol('photo read timeout');
+let __hjPhotoDir=null,__hjPhotoFirst=false,__hjPhotoDismissed=false,__hjPhotoScanAt=0,__hjPhotoScanRun=null,__hjPhotoScanBusy=false;
+let __hjPhotoScanResume=null,__hjPhotoRelayEpoch=0,__hjPhotoRelayLoading=0;
+async function hjPhotoBefore(work,ms){
+  let timer;
+  try{return await Promise.race([work,new Promise((_,reject)=>{timer=setTimeout(()=>reject(HJ_PHOTO_READ_TIMEOUT),Math.max(0,ms));})]);}
+  finally{clearTimeout(timer);}
+}
+function hjPhotoScanMarkAt(){
+  __hjPhotoScanAt=Date.now();
+  try{localStorage.setItem(HJ_PHOTO_SCAN_AT_KEY,String(__hjPhotoScanAt));}catch(e){}
+}
+function hjPhotoScanDir(){return __hjPhotoDismissed?null:(state.dirHandle||__hjPhotoDir);}
+function hjAutoFolderAllowed(){
+  return FS_OK&&!state._demo&&!hjStaffOn()&&!__tabStale&&!__appVersionUpdating&&!window.__hjScanBusy&&!window.__hjPzBusy;
+}
+async function hjScanNewPhotos(force=false){
+  const dir=hjPhotoScanDir();
+  const allowed=()=>hjPhotoScanDir()===dir&&hjAutoFolderAllowed()&&!relayHasNewerState()&&!__hjPhotoRelayLoading&&!__relayFilesInflight;
+  if(!dir||directOrganizedRoot(dir)||!allowed())return null;
+  if(__hjPhotoScanRun){
+    const result=await __hjPhotoScanRun;
+    return force&&result!==null?hjScanNewPhotos(true):result;
+  }
+  const run=async()=>{
+    let at=__hjPhotoScanAt;
+    try{at=Math.max(at,Number(localStorage.getItem(HJ_PHOTO_SCAN_AT_KEY))||0);}catch(e){}
+    if(!allowed()||(!force&&!__hjPhotoFirst&&at&&Date.now()-at<HJ_PHOTO_SCAN_MS))return null;
+    const files=state.files,epoch=__hjPhotoRelayEpoch,scanAt=window.__hjScanBusyAt;
+    const current=()=>allowed()&&state.files===files&&epoch===__hjPhotoRelayEpoch&&scanAt===window.__hjScanBusyAt;
+    const deadline=performance.now()+HJ_PHOTO_SCAN_LIMIT_MS;
+    __hjPhotoScanBusy=true;
+    try{
+      if(await hjPhotoBefore(dir.queryPermission({mode:'read'}),HJ_PHOTO_FILE_LIMIT_MS)!=='granted'||!current())return null;
+      __hjPhotoFirst=false;
+      hjPhotoScanMarkAt();
+      return await hjScanNewPhotoPaths(dir,files,current,deadline);
+    }finally{__hjPhotoScanBusy=false;}
+  };
+  // 두 탭의 5분 시각과 ZIP 보관을 같은 잠금 안에서 확인한다. 다른 탭을 무한정 기다리지 않는다.
+  __hjPhotoScanRun=Promise.resolve().then(()=>navigator.locks?.request
+    ?navigator.locks.request('hj-photo-zip-v1',{ifAvailable:true},lock=>lock?run():null):run()).catch(()=>null);
+  try{return await __hjPhotoScanRun;}
+  finally{__hjPhotoScanRun=null;}
+}
+async function hjPhotoList(dir,prefix,listing,read){
+  const iter=dir.entries();
+  const children=[];
+  try{
+    for(;;){
+      const item=await read(()=>iter.next());
+      if(item.done)break;
+      const [name,handle]=item.value;
+      if(handle.kind==='directory'){
+        if(!/^(_백업|데이터|_중복정리_보관|_사진보관)/.test(name))children.push([handle,prefix+name+'/']);
+      }else listing.entries.push({name,handle,prefix,key:fileEditKey(prefix,name)});
+    }
+    listing.parents.add(prefix.toLowerCase());
+  }catch(e){
+    listing.partial=true;
+    try{Promise.resolve(iter.return?.()).catch(()=>{});}catch(_){}
+  }
+  for(const [handle,sub] of children){
+    if(!listing.active())break;
+    await hjPhotoList(handle,sub,listing,read);
+  }
+}
+function hjPhotoNameSize(name,size){return JSON.stringify([String(name||'').toLowerCase(),Number(size)||0]);}
+function hjPhotoMoveRow(old,fresh){
+  // 전체 스캔의 ingestFile 과 같은 원본 정보와 새 미리보기. 현장·세대·Drive 연결은 기존 줄에 둔다.
+  revokeThumbUrl(old);
+  for(const key of ['name','prefix','handle','ext','when','lat','lng','place','thumb','sourceModifiedAt','_file','_needHeic','_heicFile'])old[key]=fresh[key];
+}
+async function hjPhotoMoveHolds(){
+  const queue=await relayQueueReadStrict(),outbox=await hjOutboxPhotoHolds();
+  const refs=new Set(outbox.pendingRefs);
+  for(const it of queue){if((it.action==='upload'||it.action==='link')&&it.ref)refs.add(it.ref);}
+  return {holdAll:outbox.holdAll,refs};
+}
+async function hjScanNewPhotoPaths(dir,files,current,deadline){
+  const active=()=>current()&&performance.now()<deadline;
+  const read=async (fn,until=deadline)=>{
+    const remaining=Math.min(HJ_PHOTO_FILE_LIMIT_MS,until-performance.now());
+    if(!active()||remaining<=0)throw HJ_PHOTO_READ_TIMEOUT;
+    const result=await hjPhotoBefore(fn(),remaining);
+    if(!active()||performance.now()>=until)throw HJ_PHOTO_READ_TIMEOUT;
+    return result;
+  };
+  let photoDir;
+  try{photoDir=await read(()=>dir.getDirectoryHandle('현장사진'));}
+  catch(e){return e?.name==='NotFoundError'?0:null;}
+  const listing={entries:[],parents:new Set(),partial:false,active};
+  await hjPhotoList(photoDir,'현장사진/',listing,read);
+  const {entries,parents}=listing,disk=new Set(),diskNames=new Map();
+  for(const {key,name} of entries){
+    const nm=name.toLowerCase();
+    disk.add(key);diskNames.set(nm,(diskNames.get(nm)||0)+1);
+  }
+  const knownPaths=new Set(files.filter(f=>f&&!f._fromQuote).map(f=>fileEditKey(f.prefix,f.name)));
+  const candidates=[];
+  const pending=entries.filter(({key,name,prefix})=>!knownPaths.has(key)&&!isAppOwnFile(name,prefix)).sort((a,b)=>a.key.localeCompare(b.key));
+  const start=__hjPhotoScanResume?.dir===dir?pending.findIndex(e=>e.key.localeCompare(__hjPhotoScanResume.key)>0):0;
+  const ordered=start>0?pending.slice(start).concat(pending.slice(0,start)):pending;
+  let last=null,partial=listing.partial;
+  for(const {handle,prefix,key} of ordered){
+    if(!active()){partial=true;break;}
+    try{
+      const until=Math.min(deadline,performance.now()+HJ_PHOTO_FILE_LIMIT_MS);
+      const file=await read(()=>handle.getFile(),until);
+      if(file.size&&isMediaExt(bestExt(file.name,file.type))){
+        const candidate={row:null};
+        candidate.fresh=await read(()=>hjReadFileRecord(file,handle,prefix,metadata=>{
+          const row=candidate.row;
+          if(!row||row.handle!==handle||fileEditKey(row.prefix,row.name)!==key||!state.files.includes(row)||state._demo||__tabStale||relayHasNewerState())return;
+          if(row!==metadata)for(const field of ['when','lat','lng','place'])row[field]=metadata[field];
+          markDirty();
+        }),until);
+        candidates.push(candidate);
+      }
+    }catch(e){partial=true;}
+    last=key;
+  }
+  if(!current())return null;
+  __hjPhotoScanResume=performance.now()>=deadline&&last?{dir,key:last}:null;
+  const paths=new Set(),identities=new Map(),tombs=new Set();
+  const index=()=>{
+    paths.clear();identities.clear();tombs.clear();
+    for(const f of files){
+      if(!f||f._fromQuote)continue;
+      paths.add(fileEditKey(f.prefix,f.name));
+      const id=hjPhotoNameSize(f.name,f.size),same=identities.get(id)||[];
+      same.push(f);identities.set(id,same);
+    }
+    for(const key of hjTombActivePathKeys(state.photoTombs)){
+      const [,name,size]=JSON.parse(key);
+      tombs.add(hjPhotoNameSize(name,size));
+    }
+  };
+  const moveOf=(fresh,same)=>{
+    if(listing.partial||same.length!==1||diskNames.get(fresh.name.toLowerCase())!==1)return null;
+    const old=same[0],prefix=String(old.prefix||'');
+    if(old.kind!=='photo'||!prefix.startsWith('현장사진/')||(old._virtual&&!old.handle&&old._driveId))return null;
+    if(!parents.has(prefix.toLowerCase())||disk.has(fileEditKey(prefix,old.name)))return null;
+    return old.sourceModifiedAt&&old.sourceModifiedAt===fresh.sourceModifiedAt?old:null;
+  };
+  index();
+  let holds={holdAll:true,refs:new Set()};
+  if(candidates.some(({fresh})=>moveOf(fresh,identities.get(hjPhotoNameSize(fresh.name,fresh.size))||[]))){
+    try{holds=await read(hjPhotoMoveHolds);}catch(e){partial=true;}
+    if(!current())return null;
+    index();
+  }
+  let changed=0;
+  for(const candidate of candidates){
+    const f=candidate.fresh,key=fileEditKey(f.prefix,f.name),id=hjPhotoNameSize(f.name,f.size);
+    if(paths.has(key)||tombs.has(id))continue;
+    const same=identities.get(id)||[];
+    if(same.length){
+      const old=moveOf(f,same);
+      // 남은 옛 키는 전송 대기열이 쓰고 있다. 연결 결과가 붙은 뒤 경로를 바꾼다.
+      if(!old||holds.holdAll||holds.refs.has('k:'+fileKey(old))||__relayFlushing||__pcup?.running||__hjOutboxFlushing)continue;
+      hjPhotoMoveRow(old,f);candidate.row=old;
+    }else{
+      files.push(f);candidate.row=f;identities.set(id,[f]);
+    }
+    paths.add(key);changed++;
+  }
+  if(changed){markDirty();scheduleRender();}
+  return partial?null:changed;
 }
 
 /* ---------- 프로젝트 저장/복원 ---------- */
@@ -2163,10 +2343,19 @@ function persistLocal(){
   clearTimeout(__idbSaveTimer);
   const seq=++__hjLocalSaveSeq;__hjLocalSavePending=true;
   __idbSaveTimer=setTimeout(async()=>{try{
-    if((typeof hjScanDefer==='function'&&hjScanDefer()))return;   // v557 스캔 중 — 반쪽 목록을 기기에 저장하지 않는다(끝나면 다시 저장, 그 사이 창 닫기 경고는 유지)
     if(state._demo){__hjLocalSavePending=false;return;}   // v554 데모 들어가기 직전에 예약된 저장(부팅 시더 4.0·4.5초 → markDirty) — 데모 화면은 저장하지 않고, guardedPersist 의 데모 false 를 '다른 탭 충돌'로 보지 않는다
     if(__tabStale){__hjLocalSavePending=false;multiTabStaleWarn();return;}   // v457 낡은 탭은 저장하지 않는다 — '새로고침하세요' 띠를 띄우고 나서 창 닫기 경고로 막으면 안 된다
-    if(!(await guardedPersistCurrentState())){__tabStale=true;__hjLocalSavePending=false;multiTabStaleWarn();}
+    const deferToScan=()=>{   // 스캔 중에는 저장하지 않고 끝난 뒤로 미룬다(v557·v570) — 15분 한도 없이 깃발 그대로
+      if(!window.__hjScanBusy)return false;
+      window.__hjScanDirtyDeferred=true;
+      return true;
+    };
+    // 스캔 중이면 저장 함수도 부르지 않는다. 잠금을 기다리는 사이 스캔이 시작되면 잠금 안에서 한 번 더 본다.
+    const saved=deferToScan()?null:await guardedPersistCurrentState(null,()=>!deferToScan());
+    if(saved===null)return;   // 스캔으로 미룬 저장은 창 닫기 경고에 남긴다
+    if(!saved){
+      __tabStale=true;__hjLocalSavePending=false;multiTabStaleWarn();
+    }
     else{if(seq===__hjLocalSaveSeq)__hjLocalSavePending=false;if(typeof hjOutboxLocalSaved==='function')hjOutboxLocalSaved();}
   }catch(e){}},800);
 }
@@ -2198,8 +2387,11 @@ function toggleAutoSave(){
 window.addEventListener('beforeunload',e=>{if(window.__hjStaleReload)return;if((state.dirty&&state.dirHandle)||(__hjLocalSavePending&&!__tabStale)||photoIntakePending()){e.preventDefault();e.returnValue='';}});
 window.addEventListener('unload',()=>{try{(state.files||[]).forEach(revokeThumbUrl);}catch(e){}});
 // 탭 닫힘/백그라운드 전환 시 로컬 저장 플러시(특히 폰 — iOS가 탭을 끄기 전에 보존)
-window.addEventListener('pagehide',()=>{try{if(!state._demo&&!__tabStale)guardedPersistCurrentState();}catch(e){}});   // 뒤처진 탭은 닫힐 때도 안 덮는다
-document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='hidden'){try{if(!state._demo&&!__tabStale)guardedPersistCurrentState();}catch(e){}}else if(document.visibilityState==='visible'){try{if(__tabStale)multiTabStaleWarn();}catch(e){}try{setTimeout(()=>{try{aiOpsVisibilityCheck();}catch(e){}},800);}catch(e){}try{officeIntakeAutoTrigger('visible');}catch(e){}try{relayResumeCheck().catch(()=>{});}catch(e){}}});   // v530 다른 기기 최신 자료
+function persistOnHide(){
+  if(!state._demo&&!__tabStale&&!window.__hjScanBusy)guardedPersistCurrentState(null,()=>!window.__hjScanBusy).catch(()=>{});
+}
+window.addEventListener('pagehide',persistOnHide);   // 뒤처진 탭은 닫힐 때도 안 덮는다
+document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='hidden'){persistOnHide();}else if(document.visibilityState==='visible'){try{if(__tabStale)multiTabStaleWarn();}catch(e){}try{setTimeout(()=>{try{aiOpsVisibilityCheck();}catch(e){}},800);}catch(e){}try{officeIntakeAutoTrigger('visible');}catch(e){}try{relayResumeCheck().catch(()=>{});}catch(e){}}});   // v530 다른 기기 최신 자료
 try{setInterval(()=>{try{aiOpsIntervalCheck();}catch(e){}},60*60*1000);}catch(e){}
 function fileKey(f){return (f.prefix||'')+f.name+'|'+(f.size||0);}
 // 공동현관·도어락 비밀번호 같은 출입정보는 앱 백업/동기화 대상에서 제외한다.
@@ -2822,7 +3014,7 @@ function exportData(){
 }
 /* 데이터 불러오기: 폰·다른 PC에서 파일 선택 → 복원 */
 /* v402 백업 권고 뒤 파일 선택으로 한 번만 진행한다. 적용 직전 필수 안전판은 유지한다. */
-function importData(){return backupGuard('데이터 복원(덮어쓰기)',hjImportDataPick);}
+function importData(){return backupGuard('데이터 복원(덮어쓰기)',hjImportDataPick,true);}
 function hjImportDataPick(){
   const inp=document.createElement('input');inp.type='file';inp.accept='.json,application/json';
   inp.onchange=async()=>{
@@ -2873,6 +3065,17 @@ let __relaySaving=false,__relayPend=false,__relayFlushing=false;
    · hj_relay_unsynced(localStorage — 동기 쓰기, IDB 쓰기를 가로채는 검사·저장 경로와 섞이지 않게): 값이 없으면(이 판을 처음 연 기기)
      '모름' → 자동 반영 안 함. 저장·불러오기가 한 번 성공하면 0. */
 let __relayEditSeq=0,__relayUnsynced=null,__relayResumeAt=0;
+let __relayNewer=null;
+function relayRememberNewer(revision){
+  const rev=Number(revision);
+  if(!Number.isSafeInteger(rev)||rev<=__relay.rev)return;
+  const {url,token}=__relay;
+  if(__relayNewer?.url!==url||__relayNewer.token!==token||rev>__relayNewer.rev)__relayNewer={url,token,rev};
+}
+function relayHasNewerState(){
+  return relayReady()&&(__relayState==='conflict'||__relayState==='stale'||
+    (__relayNewer?.url===__relay.url&&__relayNewer.token===__relay.token&&__relayNewer.rev>__relay.rev));
+}
 const HJ_RELAY_UNSYNCED_KEY='hj_relay_unsynced';
 function relayMarkUnsynced(){__relayEditSeq++;const first=!(__relayUnsynced>0);__relayUnsynced=first?Date.now():__relayUnsynced;if(first){try{localStorage.setItem(HJ_RELAY_UNSYNCED_KEY,String(__relayUnsynced));}catch(e){}}}
 function relayMarkSynced(seq){if(seq!==__relayEditSeq)return false;__relayUnsynced=0;try{localStorage.setItem(HJ_RELAY_UNSYNCED_KEY,'0');}catch(e){}return true;}
@@ -3146,6 +3349,7 @@ function relayQueueLinkUpload(it,res){
   if(it&&it.action==='link')res={fileId:it.fileId,mimeType:it.mimeType,size:it.size};   // v331 기록 연결 대기 항목은 받아 둔 값으로
   if(!it||typeof it.ref!=='string'||!it.ref.startsWith('k:')||!res||!res.fileId)return false;
   if(typeof __tabStale!=='undefined'&&__tabStale)return false;   // 뒤처진 탭은 쓰지 않는다
+  if(typeof window!=='undefined'&&window.__hjScanBusy)return false;
   const id=String(res.fileId);
   if((state.files||[]).some(f=>f&&f._driveId===id))return false;
   const key=it.ref.slice(2);
@@ -3193,6 +3397,7 @@ async function cloudFlushQueue(manual){
     if(!q.length){await relayUpdateQueueBadge();return;}
     const doneIds={},retryUpd={},toLink={};let sent=0,savedOk=false,linkedUp=0,staleSave=false;
     for(let i=0;i<q.length;i++){
+      if(typeof window!=='undefined'&&window.__hjScanBusy)break;   // 전체 스캔의 반쪽 목록으로 보내거나 연결하지 않는다
       const it=q[i];
       if(it.action==='link'){const r=relayLinkItemRetry(it);if(r==='linked'){linkedUp++;doneIds[it.id]=1;}else if(r==='done')doneIds[it.id]=1;continue;}   // v331 서버로 보내지 않는다
       if(!manual&&(it.retryCount||0)>=5)continue;   // 5회 이상 실패 → 자동 재시도 중단(설정의 '다시 보내기'로만)
@@ -3290,6 +3495,7 @@ async function relayLoadApply(silent,snapLabel,guard){
   if((typeof hjScanBusy==='function'&&hjScanBusy())){if(!silent)toast('폴더를 읽는 중입니다 — 끝난 뒤 다시 받아 주세요');return false;}   // v557 스캔 중 서버 자료를 합치지 않는다
   // v534 오래된 창 — 서버 자료를 여기 적용해도 기기에 저장되지 않고(문지기) 기준 revision(relay_rev)만 기기에 남아, 새로고침 뒤 다음 저장이 충돌 없이 서버를 덮을 수 있다
   if(typeof __tabStale!=='undefined'&&__tabStale){relaySetStatus('stale');try{multiTabStaleWarn();}catch(e){}if(!silent)toast('🔒 이 창은 오래된 자료라 서버 자료를 여기에 적용하지 않았어요 — 위 띠의 [🔄 새로고침]으로 다시 여세요');return false;}
+  __hjPhotoRelayLoading++;__hjPhotoRelayEpoch++;
   try{
     const res=await cloudApiLoad();
     if(!(res&&res.ok)){
@@ -3300,6 +3506,7 @@ async function relayLoadApply(silent,snapLabel,guard){
     if(!res.exists||!res.data){if(!silent)toast('서버에 저장된 자료가 아직 없습니다 — [☁️ 서버에 저장하기]로 이 기기 자료를 올리세요');return false;}
     if(typeof guard==='function'&&!guard())return 'blocked';   // v530 자동 반영 — 받는 사이 손댔으면 적용하지 않는다(호출자가 배너로)
     if(!(await relayGuardSnapshot(snapLabel||'서버자료 적용 전')))return false;   // 스냅샷 실패 → 적용 중단
+    if(window.__hjScanBusy||__tabStale)return false;
     if(typeof guard==='function'&&!guard())return 'blocked';
     const seq=__relayEditSeq;
     applyData(res.data);render();
@@ -3314,6 +3521,7 @@ async function relayLoadApply(silent,snapLabel,guard){
     if(!silent)toast('☁️ 서버에서 불러옴 — 현장 '+state.projects.length+'곳 (이전 자료는 🛡 스냅샷에 보관)');
     return true;
   }catch(e){if(!silent)toast('서버 불러오기 실패: '+(e.message||e));relaySetStatus(e&&e.__http?'netfail':'offline');return false;}
+  finally{__hjPhotoRelayLoading--;if(__hjPhotoFirst&&!__hjPhotoRelayLoading)void hjScanNewPhotos();}
 }
 /* Read-only conflict comparison. Show counts, never names, financial values, contacts or keys.
    A missing/duplicate identity is not permission to pair records by their position. */
@@ -3364,6 +3572,7 @@ async function relayConflictCompare(box){
 }
 /* ── 저장 충돌 — 자동 덮어쓰기 금지, 사용자가 3택. 어떤 선택이든 로컬 자료는 🛡 스냅샷으로 보존 ── */
 function relayConflictModal(res){
+  relayRememberNewer(res?.serverRevision);
   if(document.getElementById('ryConflictBox'))return;   // 이미 떠 있음(도배 방지)
   const sAt=res&&res.serverModifiedAt?new Date(res.serverModifiedAt).toLocaleString('ko-KR'):'?';
   // v534 오래된 창 — ② 덮어쓰기를 내놓지 않는다(이 창보다 나중에 저장한 작업이 서버에서 사라진다). ①·③도 이 창에서는 기기에 저장이 안 되므로 새로고침이 답.
@@ -3557,6 +3766,7 @@ function hjDropBareRelayTwins(){
 async function relayLoadDriveFiles(silent){
   if((typeof hjScanBusy==='function'&&hjScanBusy())){window.__hjRelayFilesDeferred=true;return 0;}   // v557 스캔 중(목록이 비어 있다) — '없는' 사진을 미배정으로 새로 들이지 않는다(11/6 실측 386장) · v570 스캔이 끝나면 다시 맞춘다(scanDir)
   if(__relayFilesInflight)return __relayFilesInflight;
+  __hjPhotoRelayEpoch++;
   __relayFilesInflight=(async function(){
     try{
       const res=await cloudApiListFiles('photo');
@@ -3665,7 +3875,7 @@ async function relayLoadDriveFiles(silent){
       if(!silent)toast(((added||linked)?('☁️ 서버 사진 '+(added+linked)+'장 연결'):'새로 불러올 서버 사진이 없습니다')+(tombSkipped?(' · 정리한 사진 '+tombSkipped+'장은 다시 넣지 않음'):'')+(healed?(' · 서버 사본 중복 '+healed+'장 정리'):''));   // v560 · v570
       return added+linked;
     }catch(e){if(!silent)toast('서버 사진 불러오기 실패: '+(e.message||e));return 0;}
-    finally{__relayFilesInflight=null;}
+    finally{__relayFilesInflight=null;if(__hjPhotoFirst&&!__hjPhotoRelayLoading)void hjScanNewPhotos();}
   })();
   return __relayFilesInflight;
 }
@@ -3717,7 +3927,7 @@ async function relinkSelectedPhotos(files,targetId,targetIds,allowOrder){
     if(scoped.size){
       openModal('사진 수를 확인해 주세요',`<div style="font-size:13px;line-height:1.7">이 방문의 빈 사진은 <b>${missing.length}장</b>, 선택한 사진은 <b>${files.length}장</b>입니다.<br>파일명이 다르면 같은 수를 선택해야 순서대로 연결할 수 있습니다.</div>`,[
         {label:'닫기',cls:'ghost',fn:closeModal},
-        {label:'다시 선택',cls:'blue',fn:()=>{closeModal();choosePhotoRelink(null,[...scoped]);}}
+        {label:'다시 선택',cls:'blue',picker:true,fn:()=>{closeModal();choosePhotoRelink(null,[...scoped]);}}
       ],true);
     }else toast('선택한 사진과 이름이 같은 빈 기록을 찾지 못했습니다');
     return 0;
@@ -3737,7 +3947,7 @@ function openPhotoRepair(id){
   const f=state.files.find(x=>x.id===id);if(!f)return;
   openModal('사진 미리보기 복구',`<div style="font-size:13px;line-height:1.65"><b>${escapeHtml(f.name||'사진')}</b><p id="photoRepairStatus" style="margin:8px 0;color:var(--muted-2)">${relayReady()?'서버와 하위 폴더에서 원본을 찾고 있습니다…':'원본 사진을 이 기기에서 다시 선택해 주세요.'}</p></div>`,[
     {label:'닫기',cls:'ghost',fn:closeModal},
-    {label:'사진 선택',cls:'blue',fn:()=>{closeModal();choosePhotoRelink(id);}}
+    {label:'사진 선택',cls:'blue',picker:true,fn:()=>{closeModal();choosePhotoRelink(id);}}
   ],true);
   if(relayReady())repairPhotoFromServer(id).then(ok=>{if(ok){closeModal();openLightbox(id,[id]);toast('사진 미리보기를 복구했습니다');}else{const s=document.getElementById('photoRepairStatus');if(s)s.textContent='서버에서 원본을 찾지 못했습니다. 아래 사진 선택을 눌러 다시 연결해 주세요.';}});
 }
@@ -3748,7 +3958,7 @@ async function repairAllPhotoPreviews(){
   if(!left){toast('빈 사진 '+before+'장 미리보기 복구 완료');return;}
   openModal('사진 미리보기 일괄 복구',`<div style="font-size:13px;line-height:1.7"><b>서버에서 ${Math.max(0,before-left)}장을 연결했습니다.</b><p style="margin:8px 0 0">남은 ${left}장은 서버 연결을 확인하지 못했습니다. 연결·권한 문제일 수 있으므로 원본이 없다고 단정할 수 없습니다. 내 기기에서 해당 사진들을 선택하면 파일명으로 기존 기록에 연결합니다. 서버가 연결된 경우 전송을 시도하므로 전송 결과도 별도로 확인해 주세요.</p></div>`,[
     {label:'닫기',cls:'ghost',fn:closeModal},
-    {label:'사진 여러 장 선택',cls:'blue',fn:()=>{closeModal();choosePhotoRelink(null);}}
+    {label:'사진 여러 장 선택',cls:'blue',picker:true,fn:()=>{closeModal();choosePhotoRelink(null);}}
   ],true);
   if(linked)render();
 }
@@ -3968,7 +4178,7 @@ async function relayBoot(){
       const h=await cloudApiHealth();
       if(h&&(h.error==='unauthorized'||h.error==='not-configured')){relayAuthFail(h);return;}
       if(h&&h.ok&&h.dataFileExists&&(h.revision||0)>(__relay.rev||0)){
-        await relayServerNewer('boot');
+        await relayServerNewer('boot',h.revision);
       }else if(h&&h.ok&&(!h.dataFileExists||(h.revision||0)===(__relay.rev||0))){
         // v530 서버는 그대로인데 지난번에 못 올린 변경이 남아 있으면 지금 올린다(서버 revision 검사가 그대로 지킨다)
         if(h.dataFileExists&&typeof __relayUnsynced==='number'&&__relayUnsynced>0&&!state._demo&&!(typeof __tabStale!=='undefined'&&__tabStale)){try{await relaySaveNow();}catch(e){}}
@@ -3980,7 +4190,8 @@ async function relayBoot(){
   finally{ try{__relayResumeAt=Date.now();}catch(e){} relayFreshComplete(); relayBootComplete(); }   // 이른 return(relayReady 아님)에도 반드시 알린다
 }
 // v530 서버가 더 최신일 때 — 자동 반영('applied') 또는 예전 배너('banner')
-async function relayServerNewer(why){
+async function relayServerNewer(why,revision){
+  relayRememberNewer(revision);
   const seq=__relayEditSeq;
   let block='';
   try{block=await relayFastForwardBlock(seq);}catch(e){block='error';}
@@ -4009,7 +4220,7 @@ async function relayResumeCheck(){
   if(document.getElementById('relayNewBar'))return '';   // 이미 안내 중
   let h=null;try{h=await cloudApiHealth();}catch(e){return '';}
   if(!(h&&h.ok&&h.dataFileExists&&(h.revision||0)>(__relay.rev||0)))return 'same';
-  return await relayServerNewer('resume');
+  return await relayServerNewer('resume',h.revision);
 }
 function relayNewerBanner(res){
   if(document.getElementById('relayNewBar'))return;
@@ -4071,7 +4282,7 @@ function openBrowserGuide(){
    화면에 '2026-07-30' 을 띄우고 있었다. 번호가 틀리면 "지금 몇 번이세요?"
    로 시작하는 원격 확인이 통째로 무너진다(틀린 답을 믿고 엉뚱한 데를 판다).
    tests/version-sync.check.js 가 두 값을 대조해 어긋나면 실패시킨다. */
-const APP_BUILD='hyeonjang-v637-chatdate';
+const APP_BUILD='hyeonjang-v638-autoscan';
 const APP_VER_SHORT=APP_BUILD.replace(/^hyeonjang-/,'');
 
 /* 폰이 지금 무엇을 들고 있는지 세 군데를 따로 본다 — 셋이 갈릴 수 있고,
@@ -4236,7 +4447,7 @@ function hjVerAutoBlocked(ignoreUpdating){
     if(state._demo)return '체험';
     if(__appVersionUpdating&&!ignoreUpdating)return '받는 중';
     if(window.__documentUploadPending||photoIntakePending())return '사진·서류 넣는 중';
-    if(window.__hjScanBusy||window.__hjScanDirtyDeferred||window.__hjPzBusy||__relayFlushing||__hjOutboxFlushing)return '작업 중';   // 폴더 다시 읽기·사진 묶음·서버/사진 보내기 — hjScanBusy() 는 15분 뒤 놓으니 깃발 그대로 본다(검토)
+    if(window.__hjScanBusy||window.__hjScanDirtyDeferred||__hjPhotoScanBusy||window.__hjPzBusy||__relayFlushing||__hjOutboxFlushing)return '작업 중';   // 폴더 다시 읽기·사진 묶음·서버/사진 보내기 — hjScanBusy() 는 15분 뒤 놓으니 깃발 그대로 본다(검토)
     if(state.dirty&&state.dirHandle)return '폴더 저장 전';
     if(__hjLocalSavePending)return '기기 저장 중';
     if(__tabStale)return '다른 탭이 더 최근에 저장';
@@ -6821,22 +7032,26 @@ function restoreUserEdits(rec){
   }catch(e){}
   return rec;
 }
-async function ingestFile(file,handle=null,prefix='',options=null){
-  /* 예전에는 여기서 데모를 조용히 풀었다 — 데모 화면에 사진 한 장을 올리면 가상 현장이 이 기기·서버 자료를 덮었다(v331).
-     데모 중에는 파일을 받지 않는다. 내 자료로 돌아가려면 [데모 끝내기]. */
-  if(state._demo){toast('🧪 데모 중에는 파일을 추가하지 않습니다 — 위 [데모 끝내기]를 누른 뒤 다시 올려 주세요');throw new Error('demo mode — file not added');}
-  const e=bestExt(file.name,file.type),isImg=IMG.includes(e),isVid=isVideoExt(e);
+async function hjReadFileRecord(file,handle,prefix,onMetadata,sourceModified=true){
+  const e=bestExt(file.name,file.type),isImg=IMG.includes(e);
   const rec={id:uid(),name:file.name,handle,prefix,ext:e,size:file.size,kind:'other',
     project:null,when:file.lastModified?new Date(file.lastModified):null,
     lat:null,lng:null,place:null,address:null,thumb:null,text:'',ocr:isImg?'pending':((e==='pdf'||e==='xlsx'||e==='xls')?'pending':'na'),
     est:null,contact:null,_driveMimeType:null,_driveSize:0,_file:handle?null:file};
-  if(isImg)await extractImage(file,rec);
+  if(isImg)await extractImage(file,rec,onMetadata);
   // 동영상은 썸네일을 만들지 않는다(v276: 파일 형식만 표시 — 첫 장면 캡처는 폰에서 비거나 느렸다). 글자 인식·GPS 없음.
   // File API는 생성일이 아닌 수정시각을 제공한다. 사진 EXIF when과 별도로 출처를 보존한다.
-  if((!options||options.sourceModified!==false)&&Number.isFinite(file.lastModified)&&file.lastModified>0&&Number.isFinite(new Date(file.lastModified).getTime()))rec.sourceModifiedAt=new Date(file.lastModified).toISOString();
+  if(sourceModified&&Number.isFinite(file.lastModified)&&file.lastModified>0&&Number.isFinite(new Date(file.lastModified).getTime()))rec.sourceModifiedAt=new Date(file.lastModified).toISOString();
   rec.kind=classify(rec);
   const folderKind=kindFromSourceFolder(prefix);
   if(folderKind)rec.kind=folderKind;
+  return rec;
+}
+async function ingestFile(file,handle=null,prefix='',options=null){
+  /* 예전에는 여기서 데모를 조용히 풀었다 — 데모 화면에 사진 한 장을 올리면 가상 현장이 이 기기·서버 자료를 덮었다(v331).
+     데모 중에는 파일을 받지 않는다. 내 자료로 돌아가려면 [데모 끝내기]. */
+  if(state._demo){toast('🧪 데모 중에는 파일을 추가하지 않습니다 — 위 [데모 끝내기]를 누른 뒤 다시 올려 주세요');throw new Error('demo mode — file not added');}
+  const rec=await hjReadFileRecord(file,handle,prefix,null,options?.sourceModified!==false);
   // 재스캔은 종전대로 편집을 복구한다. 새 촬영·갤러리는 동명 파일의 옛 Drive ID/OCR/공정을 가져오면 안 된다.
   if(!options||options.restoreEdits!==false){
     restoreUserEdits(rec);
@@ -6846,7 +7061,7 @@ async function ingestFile(file,handle=null,prefix='',options=null){
   state.files.push(rec);
   return rec;   // 호출부가 마지막 인덱스 추정 대신 이 반환값을 쓰도록(동시성 안전)
 }
-function extractImage(file,rec){
+function extractImage(file,rec,onMetadata){
   return new Promise(res=>{
     const e=(rec.ext||ext(file.name||'')||'').toLowerCase();
     // HEIC/HEIF는 브라우저가 직접 못 그림 → JPG로 변환해 미리보기 생성(없으면 빈 화면)
@@ -6858,6 +7073,7 @@ function extractImage(file,rec){
         const ab=await file.arrayBuffer(); const m=await readHeicMeta(ab);
         if(m.when)rec.when=m.when;
         if(m.lat!=null&&m.lng!=null){rec.lat=m.lat;rec.lng=m.lng;rec.place=m.lat.toFixed(4)+', '+m.lng.toFixed(4);}
+        if(m.when||(m.lat!=null&&m.lng!=null))onMetadata?.(rec);
         if(typeof __photoCache!=='undefined')__photoCache.key=null; scheduleRender();
       }catch(_){} })();
       return res();
@@ -6875,6 +7091,7 @@ function extractImage(file,rec){
       if(dt){const d=parseExifDate(dt);if(d)rec.when=d;}
       const la=data.GPSLatitude,lo=data.GPSLongitude,lr=data.GPSLatitudeRef,or=data.GPSLongitudeRef;
       if(la&&lo){rec.lat=dms(la,lr);rec.lng=dms(lo,or);rec.place=rec.lat.toFixed(4)+', '+rec.lng.toFixed(4);}
+      if(__exifDone&&(dt||(la&&lo)))onMetadata?.(rec);
     }catch(e){}finally{__exifFin();}})();
   });
 }
@@ -6892,7 +7109,7 @@ function ensureHeic2any(){
 }
 let __heicPreviewQueue=[],__heicPreviewRunning=0,__heicRenderTimer=null;
 function queueHeicPreview(file,rec,done){   // done(선택): 변환이 끝나면(성공·실패 모두) 부른다 — v584 창 썸네일(hjThumbMake)
-  __heicPreviewQueue.push({file,rec,done});
+  __heicPreviewQueue.push({file,rec,done,source:rec._heicFile});
   pumpHeicPreviewQueue();
 }
 function scheduleHeicRender(){
@@ -6925,6 +7142,7 @@ function pumpHeicPreviewQueue(){
             thumbBlob=await new Promise(r=>cv.toBlob(r,'image/jpeg',0.82));
           }else if(bmp.close)bmp.close();
         }catch(_){/* createImageBitmap 미지원/실패 → 변환본(또는 원본) 그대로 */}
+        if(job.rec._heicFile!==job.source)return;   // 읽는 사이 새 경로의 원본으로 바뀌었으면 옛 결과를 버린다
         revokeThumbUrl(job.rec);
         job.rec.thumb=URL.createObjectURL(thumbBlob||src);
         job.rec._needHeic=false; job.rec._heicFile=null;   // 완료 → 표식·원본 참조 해제(메모리 회수)
@@ -14837,14 +15055,24 @@ function hjKakaoAutoOk(q,now){
    사진이 아직 없는 기기(PC 가 사진을 불러와 저장하기 전의 폰 등)가 먼저 넣으면 '못찾음'으로 처리로 표시돼 연결이 빠졌다(11/23 미메이드·하이츠빌).
    승인 뒤 이틀(HJ_KAKAO_UNIT_WAIT_MS)이 지나면 있는 것만이라도 넣는다. 다른 도구는 그대로. */
 const HJ_KAKAO_UNIT_WAIT_MS=2*86400000;
+function hjKakaoMissingPhotoNames(q){
+  const a=q.args||{};
+  const names=[...new Set((Array.isArray(a.files)?a.files:[]).map(x=>String(x||'').trim().toLowerCase()).filter(Boolean))].slice(0,300);
+  if(!names.length)return [];
+  const have=new Set((state.files||[]).filter(f=>f&&f.kind==='photo'&&!f._fromQuote).map(f=>String(f.name||'').toLowerCase()));
+  return names.filter(n=>!have.has(n));
+}
+function hjKakaoPhotosMissing(q){return hjKakaoMissingPhotoNames(q).length;}
+function hjKakaoPhotoBusyWhy(){
+  if(window.__hjPzBusy)return '사진을 ZIP으로 보관하는 중이에요';
+  if(window.__hjScanBusy||__hjPhotoScanBusy)return '사진 폴더를 읽는 중이에요';
+  return '';
+}
 function hjKakaoUnitReady(q,now){
   if(q&&q.tool==='stmt_apply'){const P=__hjStmtPrepOf.get(q);return !!P&&P.st!=='wait';}   // v631 내역서 반영은 원본을 이 기기에서 열 수 있을 때만(미리 셈 hjStmtApplyPrepAll) — 이틀이 지나도 원본 없이는 안 넣는다 · v633 원본이 없어도 카톡봇이 실어 보낸 칸(sha256 확인)이 있으면 wait 아님
   if(!q||!HJ_KAKAO_PHOTO_TOOLS.has(q.tool))return true;   // v620 사진 넣기도
-  const a=q.args||{};
-  const names=[...new Set((Array.isArray(a.files)?a.files:[]).map(x=>String(x||'').trim().toLowerCase()).filter(Boolean))];
-  if(!names.length)return true;
-  const have=new Set((state.files||[]).filter(f=>f&&f.kind==='photo'&&!f._fromQuote).map(f=>String(f.name||'').trim().toLowerCase()));
-  if(names.every(n=>have.has(n)))return true;
+  if(hjKakaoPhotoBusyWhy())return false;   // 목록이 바뀌는 중에는 이틀이 지난 요청도 미룬다
+  if(!hjKakaoPhotosMissing(q))return true;
   const t=Date.parse(String(q.approved&&q.approved.at||''));
   return isFinite(t)&&(now||Date.now())-t>HJ_KAKAO_UNIT_WAIT_MS;
 }
@@ -14855,8 +15083,9 @@ const HJ_KAKAO_TICK_MS=5*60*1000;
 const HJ_KAKAO_TICK_AT_KEY='hj_kakao_tick_at';
 async function hjKakaoAutoTick(){
   try{
+    const readPhotos=hjScanNewPhotos();   // 폴더 읽기는 중계 연결·온라인 상태와 별개
     const off=state._demo||typeof relayReady!=='function'||!relayReady()||!__hjCinboxArmed||(typeof hjStaffOn==='function'&&hjStaffOn());
-    if(off)return false;
+    if(off){await readPhotos;return false;}
     try{if(navigator.onLine===false)return false;}catch(e){}
     const now=Date.now();
     let last=0;try{last=Number(localStorage.getItem(HJ_KAKAO_TICK_AT_KEY))||0;}catch(e){}
@@ -14956,44 +15185,80 @@ function hjKakaoAutoCanWrite(q){
     return true;
   }catch(e){return true;}   // 판단을 못 하면 예전처럼 고른다(넣다가 실패하면 요청함에 남는다)
 }
+let __hjKakaoApplying=false,__hjKakaoPending=null;
 async function hjKakaoAutoApply(r){
+  if(!(r&&r.ok)||state._demo)return 0;
+  if(r.via==='link')return 0;   // 링크·붙여넣기는 저절로 넣지 않는다
+  if(hjStaffOn())return 0;
+  if(__hjKakaoApplying){__hjKakaoPending=r;return 0;}
+  __hjKakaoApplying=true;
   try{
-    if(!(r&&r.ok)||state._demo)return 0;
-    if(r.via==='link')return 0;   // 링크·붙여넣기로 받은 것은 절대 저절로 넣지 않는다
-    if(typeof hjStaffOn==='function'&&hjStaffOn())return 0;
+    let total=0;
+    do{
+      __hjKakaoPending=null;
+      total+=await hjKakaoApplyBatch(r);
+      r=__hjKakaoPending;
+    }while(r);
+    return total;
+  }finally{__hjKakaoApplying=false;}
+}
+async function hjKakaoApplyBatch(r){
+  try{
+    if(state._demo||hjStaffOn()||__appVersionUpdating)return 0;
     const done=claudeDoneSet(),now=Date.now();
     const cand=(r.requests||[]).filter(q=>q&&!done.has(q.id)&&hjKakaoAutoOk(q,now));
     cand.forEach(q=>{if(q.tool==='stmt_apply'&&q.args&&typeof q.args==='object')__hjStmtTrustedArgs.add(q.args);});   // v633 카톡 승인 요청만 봇이 읽은 칸을 쓴다
     await hjStmtApplyPrepAll(cand);   // v631 내역서 반영은 원본을 읽어 미리 셈해 둔다(고르기는 동기 — 원본 없음·애매함이면 아래에서 고르지 않음)
-    const list=cand.filter(q=>hjKakaoUnitReady(q,now)).filter(q=>hjKakaoAutoCanWrite(q)).slice(0,HJ_KAKAO_AUTO_MAX);   // v619 세대 연결은 사진이 이 기기에 다 있을 때 · v625 쓸 것이 있는 요청만
-    let held=null;try{held=await hjKakaoHeldPlan(r,now,{prepped:true});}catch(e){held=null;}   // v633 안 들어가는 카톡 승인 요청의 까닭(읽기만 — 적기는 끝에 hjKakaoHeldSave)
     const failed=new Map();
-    if(!list.length){if(held&&hjKakaoHeldSave(held,failed,r)){markDirty();try{hjClaudeInboxNoticeRefresh();}catch(e){}}return 0;}
-    try{await hjSnapshot('📲 카톡 승인 요청 반영 전 — '+list.length+'건',true);}catch(e){}
-    let n=0,same=0,custMiss=0,wlMiss=0,stmtN=0,stmtWon=0,stmtEx=0;
-    for(const q of list){
-      const a=q.args||{};
-      try{
-        if(q.tool==='add_schedule'&&hjKakaoSchHas(a)){same++;}
-        else if(q.tool==='add_note'&&hjKakaoNoteHas(a)){same++;}   // v630 같은 현장에 같은 글 메모가 이미 있으면 넣지 않고 처리로만
-        else if(q.tool==='stmt_apply'){   // v631 넣기 직전에 다시 셈(hjStmtApplyRun) — 그 사이 넣었으면 '이미'(같은 묶음에 같은 파일이 두 번이어도 한 번만), 애매해졌으면 throw(요청함에 남음)
-          const out=await aiToolRun(q.tool,a);
-          if(out&&out.이미)same++;else{n++;stmtN++;stmtWon+=Math.round(num(out&&out.금액));stmtEx+=(out&&out.견적따로)||0;}
-        }
-        else{
-          const out=await aiToolRun(q.tool,a);
-          if((q.tool==='add_project'&&out&&out.결과==='이미 있는 현장')||(q.tool==='report_worklog'&&out&&!out.적음&&!out.덧붙임)||(q.tool==='fill_customer'&&out&&!out.칸)||(q.tool==='stmt_line_edit'&&out&&!out.고침))same++;else n++;   // v624 채울 빈 칸이 없었으면 건너뜀으로(하나도 못 넣었으면 fill_customer 가 throw — 요청함에 남음) · v625 적은 줄이 0이고 '이미'뿐이면 건너뜀
-          if(q.tool==='fill_customer'&&out)custMiss+=(out.못찾음||0)+(out.잘못된값||0);   // v624 일부만 못 넣은 줄은 토스트로 알린다
-          if(q.tool==='report_worklog'&&out)wlMiss+=(out.못찾음||0)+(out.일정없음||0)+(out.잘못된값||0);   // v625 일부만 못 적은 줄도 토스트로
-        }
-      }catch(e){failed.set(q.id,{st:'fail',why:String(e&&e.message||e),fix:q.tool==='stmt_apply'?'stmt_review':'none'});   // v633 넣다가 실패 — 까닭을 적어 카톡봇이 알린다
-        try{console.debug('[카톡 승인 요청] 넣지 못함 — 요청함에 남김',q.id,e&&e.message||e);}catch(_){}continue;}
-      state.claudeDone=state.claudeDone||[];
-      if(!state.claudeDone.includes(q.id))state.claudeDone.push(q.id);
+    let n=0,same=0,custMiss=0,wlMiss=0,stmtN=0,stmtWon=0,stmtEx=0,selected=0;
+    const stillCurrent=()=>!__hjKakaoPending&&!state._demo&&!hjStaffOn()&&!__tabStale&&!__appVersionUpdating;
+    const apply=async (group,photo)=>{
+      const list=group.filter(q=>hjKakaoUnitReady(q,now)).filter(q=>hjKakaoAutoCanWrite(q)).slice(0,HJ_KAKAO_AUTO_MAX-selected);
+      if(!list.length||!stillCurrent())return;
+      selected+=list.length;
+      const scanAt=window.__hjScanBusyAt;
+      const missing=photo?new Map(list.map(q=>[q,new Set(hjKakaoMissingPhotoNames(q))])):null;
+      const lostPhoto=q=>hjKakaoMissingPhotoNames(q).some(name=>!missing.get(q).has(name));
+      try{await hjSnapshot('📲 카톡 승인 요청 반영 전 — '+list.length+'건',true);}catch(e){}
+      for(const q of list){
+        if(!stillCurrent())break;
+        if(photo&&(hjKakaoPhotoBusyWhy()||window.__hjScanBusyAt!==scanAt||lostPhoto(q)))continue;
+        const a=q.args||{};
+        try{
+          if(q.tool==='add_schedule'&&hjKakaoSchHas(a)){same++;}
+          else if(q.tool==='add_note'&&hjKakaoNoteHas(a)){same++;}   // v630 같은 현장에 같은 글 메모가 이미 있으면 넣지 않고 처리로만
+          else if(q.tool==='stmt_apply'){   // v631 넣기 직전에 다시 셈(hjStmtApplyRun) — 그 사이 넣었으면 '이미'(같은 묶음에 같은 파일이 두 번이어도 한 번만), 애매해졌으면 throw(요청함에 남음)
+            const out=await aiToolRun(q.tool,a);
+            if(out&&out.이미)same++;else{n++;stmtN++;stmtWon+=Math.round(num(out&&out.금액));stmtEx+=(out&&out.견적따로)||0;}
+          }
+          else{
+            const out=await aiToolRun(q.tool,a);
+            if(photo&&(out?.못찾음>missing.get(q).size||lostPhoto(q)))continue;   // 도구 안에서 기다리는 사이 사진이 빠졌으면 다시 처리할 수 있게 둔다
+            if((q.tool==='add_project'&&out&&out.결과==='이미 있는 현장')||(q.tool==='report_worklog'&&out&&!out.적음&&!out.덧붙임)||(q.tool==='fill_customer'&&out&&!out.칸)||(q.tool==='stmt_line_edit'&&out&&!out.고침))same++;else n++;   // v624 채울 빈 칸이 없었으면 건너뜀으로(하나도 못 넣었으면 fill_customer 가 throw — 요청함에 남음) · v625 적은 줄이 0이고 '이미'뿐이면 건너뜀
+            if(q.tool==='fill_customer'&&out)custMiss+=(out.못찾음||0)+(out.잘못된값||0);   // v624 일부만 못 넣은 줄은 토스트로 알린다
+            if(q.tool==='report_worklog'&&out)wlMiss+=(out.못찾음||0)+(out.일정없음||0)+(out.잘못된값||0);   // v625 일부만 못 적은 줄도 토스트로
+          }
+        }catch(e){failed.set(q.id,{st:'fail',why:String(e&&e.message||e),fix:q.tool==='stmt_apply'?'stmt_review':'none'});   // v633 넣다가 실패 — 까닭을 적어 카톡봇이 알린다
+          try{console.debug('[카톡 승인 요청] 넣지 못함 — 요청함에 남김',q.id,e&&e.message||e);}catch(_){}continue;}
+        state.claudeDone=state.claudeDone||[];
+        if(!state.claudeDone.includes(q.id))state.claudeDone.push(q.id);
+      }
+    };
+    const photos=cand.filter(q=>HJ_KAKAO_PHOTO_TOOLS.has(q.tool));
+    await apply(cand.filter(q=>!HJ_KAKAO_PHOTO_TOOLS.has(q.tool)),false);
+    const doneBeforeRead=n+same;
+    if(doneBeforeRead)markDirty();   // 사진 확인이 지연돼도 처리한 메모·일정·내역서를 먼저 저장한다
+    let checked=true;
+    if(stillCurrent()&&selected<HJ_KAKAO_AUTO_MAX&&hjPhotoScanDir()&&photos.length&&(photos.some(q=>hjKakaoPhotosMissing(q))||__hjPhotoScanRun)){
+      try{checked=(await hjPhotoBefore(hjScanNewPhotos(true),HJ_PHOTO_FILE_LIMIT_MS))!==null;}
+      catch(e){checked=false;}
     }
+    await apply(photos.filter(q=>checked||!hjKakaoPhotosMissing(q)),true);
     if(state.claudeDone&&state.claudeDone.length>500)state.claudeDone=state.claudeDone.slice(-500);
-    const heldChanged=!!held&&hjKakaoHeldSave(held,failed,r);   // v633 들어간 요청의 까닭은 지우고, 실패한 요청은 적는다(바뀐 게 있을 때만)
-    if(n||same||heldChanged){markDirty();try{hjClaudeInboxNoticeRefresh();}catch(e){}}
+    let held=null;if(!__hjKakaoPending){try{held=await hjKakaoHeldPlan(r,now,{prepped:true});}catch(e){}}
+    const heldChanged=!!held&&!__hjKakaoPending&&!state._demo&&hjKakaoHeldSave(held,failed,r);   // v633 들어간 요청의 까닭은 지우고, 실패한 요청은 적는다(바뀐 게 있을 때만)
+    if(n+same>doneBeforeRead||heldChanged)markDirty();
+    if(n||same||heldChanged){try{hjClaudeInboxNoticeRefresh();}catch(e){}}
     if(n)toast('📲 카톡에서 승인한 요청 '+n+'건을 현장웹에 넣었어요'+(same?' · 이미 있던 '+same+'건은 건너뜀':'')+(custMiss?' · 고객 칸 못 넣은 줄 '+custMiss+'개(현장 이름·번호 확인)':'')+(wlMiss?' · 작업일지 못 적은 줄 '+wlMiss+'개(현장 이름·날짜·그날 일정 확인)':'')+(stmtN?' · 📑 내역서 '+stmtN+'장 '+won(stmtWon)+(stmtEx?'(견적이 따로 있는 현장 '+stmtEx+'곳 — 내역서로 대신하면 그 견적을 집계 제외)':''):''));
     return n;
   }catch(e){try{console.debug('[카톡 승인 요청] 건너뜀',e&&e.message||e);}catch(_){}return 0;}
@@ -15026,7 +15291,7 @@ async function hjStmtFolderState(){
   try{if(state.dirHandle){h=state.dirHandle;mounted=true;}}catch(e){}
   if(!h){try{if(typeof FS_OK!=='undefined'&&FS_OK)h=await Promise.race([idbGet('lastDir'),new Promise(res=>setTimeout(()=>res(null),1500))]);}catch(e){h=null;}}
   if(!h||typeof h.queryPermission!=='function')return {dev:'nofolder',ask:false,h:null,mounted:false};
-  let p='';try{p=await h.queryPermission({mode:'read'});}catch(e){p='';}
+  let p='';try{p=await hjPhotoBefore(h.queryPermission({mode:'read'}),1500);}catch(e){p='';}
   return {dev:'folder',ask:!mounted||p!=='granted',h,mounted};
 }
 // 고르지 않은(넣지 않는) 까닭 — hjKakaoAutoCanWrite 가 거른 요청
@@ -15068,9 +15333,8 @@ function hjKakaoHeldWhy(q,now,D){
   if(!hjKakaoAutoOk(q,n))return {st:'hold',why:'저절로 넣는 조건에 맞지 않아요',fix:'none'};
   if(!hjKakaoUnitReady(q,n)){
     if(q.tool==='stmt_apply'){const P=__hjStmtPrepOf.get(q);if(!P)return {skip:true};return {st:'wait',why:P.why||'원본을 아직 못 읽었어요',fix:P.fix||(D&&D.ask?'folder':'pc')};}
-    const a=q.args||{},names=[...new Set((Array.isArray(a.files)?a.files:[]).map(x=>String(x||'').trim().toLowerCase()).filter(Boolean))];
-    const have=new Set((state.files||[]).filter(f=>f&&f.kind==='photo'&&!f._fromQuote).map(f=>String(f.name||'').trim().toLowerCase()));
-    return {st:'wait',why:'사진 '+names.filter(x=>!have.has(x)).length+'장이 아직 이 기기 현장웹에 없어요',fix:'photos'};
+    const busy=hjKakaoPhotoBusyWhy();
+    return {st:'wait',why:busy||'사진 '+hjKakaoPhotosMissing(q)+'장이 아직 이 기기 현장웹에 없어요',fix:'photos'};
   }
   if(!hjKakaoAutoCanWrite(q))return hjKakaoCanWriteWhy(q);
   return null;
@@ -21101,7 +21365,7 @@ function hjMatIssueView(id,back){
       if(!String(ta.value||'').trim()){toast('문제를 적어 주세요');hjFieldIssue(ta,'문제를 적어 주세요');return;}
       if(!hjMatIssueSave(id,ta.value)){toast('납품 기록이 바뀌었어요 — 다시 열어 주세요');return;}
       toast('⚠ 입고 문제를 남겼어요 — 해결되면 [✅ 해결]');try{render();}catch(e){}leave();}},
-    {label:'📷 입고 사진',cls:'ghost',fn:()=>hjMyWorkPhoto(p.name,'자재 입고 '+(o.sup||''))},
+    {label:'📷 입고 사진',cls:'ghost',picker:true,fn:()=>hjMyWorkPhoto(p.name,'자재 입고 '+(o.sup||''))},
     {label:back?'← 뒤로':'닫기',cls:'ghost',fn:leave}],true);
 }
 /* ── v373 발주 점검 ──
@@ -34875,7 +35139,7 @@ function backupBootCheck(){
 
 // ③ 실수 방지 — 위험 작업 전 백업 권유 게이트
 // 콜백 실행 전에 "백업하고 진행 / 그냥 진행 / 취소" 선택
-function backupGuard(actionName,dangerFn){
+function backupGuard(actionName,dangerFn,picker=false){
   const days=backupDaysSince();
   const info=backupLastInfo();
   // 최근(2일 내) 백업했으면 게이트 없이 바로(귀찮지 않게)
@@ -34890,10 +35154,10 @@ function backupGuard(actionName,dangerFn){
         setTimeout(()=>{
           openModal('백업 후 진행',
             '<div style="text-align:center;padding:10px 0"><div style="font-size:13px;line-height:1.6">백업 파일을 저장하셨나요?<br><span style="font-size:12px;color:var(--muted)">저장을 마쳤으면 아래를 눌러 진행하세요.</span></div></div>',
-            [{label:'✔ 백업했어요 · 진행',cls:'clay',fn:()=>{closeModal();dangerFn();}},{label:'취소',cls:'ghost',fn:closeModal}]);
+            [{label:'✔ 백업했어요 · 진행',cls:'clay',picker,fn:()=>{closeModal();dangerFn();}},{label:'취소',cls:'ghost',fn:closeModal}]);
         },600);
       }},
-      {label:'백업 없이 진행',cls:'ghost',fn:()=>{closeModal();dangerFn();}},
+      {label:'백업 없이 진행',cls:'ghost',picker,fn:()=>{closeModal();dangerFn();}},
       {label:'취소',cls:'ghost',fn:closeModal}
     ]);
 }
@@ -40042,14 +40306,16 @@ async function hjPzProject(root,project,recs,res,tick,ctx){
     }catch(e){}
   }
 }
-function hjPhotoZipBlock(){
+function hjPhotoZipBlock(auto=false){
   if(state._demo)return 'demo';
   if(typeof __tabStale!=='undefined'&&__tabStale)return 'stale';
+  if(auto&&relayHasNewerState())return 'server-newer';
   if(typeof hjStaffOn==='function'&&hjStaffOn())return 'staff';
   if(!state.dirHandle)return 'nofolder';
   if(directOrganizedRoot())return 'direct';
   if(!(typeof relayReady==='function'&&relayReady()))return 'relay';
-  if(hjScanBusy())return 'scan';
+  if(auto&&(__hjRelayFreshResolve||__hjPhotoRelayLoading))return 'syncing';
+  if(window.__hjScanBusy||__hjPhotoScanBusy||__appVersionUpdating)return 'scan';
   if(photoIntakePending())return 'intake';
   return '';
 }
@@ -40112,12 +40378,13 @@ async function hjPzRunLocked(auto){
       const drive=await hjPzDriveIndex();
       if(!drive)res.why='drivelist';
       else if(await hjSnapshot('한 달 지난 사진 ZIP 보관 전',true)!==true)res.why='snapshot';
+      else if(auto&&relayHasNewerState())res.why='interrupted';
       else{
         const ctx={drive,auth:false},root=await state.dirHandle.getDirectoryHandle(HJ_PZ_DIR,{create:true});
         let done=0;
         for(const project of order){
           if(window.__hjPzStop){res.why='stopped';break;}
-          if(state._demo||(typeof __tabStale!=='undefined'&&__tabStale)||hjScanBusy()){res.why='interrupted';break;}
+          if(state._demo||(typeof __tabStale!=='undefined'&&__tabStale)||hjScanBusy()||(auto&&relayHasNewerState())){res.why='interrupted';break;}
           const recs=plan.groups.get(project)||[],n0=res.n+res.restored+res.migrated;let i=0;
           hjPzBar('🗜 한 달 지난 사진 보관 중 — '+project);
           await hjPzProject(root,project,recs,res,()=>{i++;done++;hjPzBar('🗜 한 달 지난 사진 보관 중 — '+project+' '+i+'/'+recs.length+' · 전체 '+done+'/'+plan.n);},ctx);
@@ -40147,7 +40414,7 @@ async function hjPzRunLocked(auto){
 async function hjPhotoZipRun(opts){
   const auto=!!(opts&&opts.auto);
   if(window.__hjPzBusy){if(!auto)toast(HJ_PZ_WHY.busy);return {ok:false,why:'busy'};}
-  const block=hjPhotoZipBlock();
+  const block=hjPhotoZipBlock(auto);
   if(block){
     if(!auto)toast(HJ_PZ_WHY[block]||'지금은 사진을 보관할 수 없어요');
     else if(block==='relay'){const pn=hjPhotoZipPlan().n;if(pn||hjPzLegacyProjects().length)hjPzLastSet({at:new Date().toISOString(),auto,why:'relay',pending:pn,n:0});}
@@ -40155,12 +40422,16 @@ async function hjPhotoZipRun(opts){
   }
   const P=hjPhotoZipPlan();
   if(!P.n&&!hjPzLegacyProjects().length){if(!auto)toast('한 달 지난 현장 사진(PC 폴더)이 없어요 — 보관할 것이 없습니다');return {ok:true,n:0,why:'none'};}
-  let perm='';try{perm=await state.dirHandle.queryPermission({mode:'readwrite'});}catch(e){perm='';}
-  if(perm!=='granted'&&!auto){try{perm=await state.dirHandle.requestPermission({mode:'readwrite'});}catch(e){perm='';}}
+  const dir=state.dirHandle,blocked=()=>state.dirHandle!==dir?'nofolder':window.__hjPzBusy?'busy':hjPhotoZipBlock(auto);
+  let perm='';try{perm=await dir.queryPermission({mode:'readwrite'});}catch(e){perm='';}
+  let why=blocked();if(why)return {ok:false,why};
+  if(perm!=='granted'&&!auto){try{perm=await dir.requestPermission({mode:'readwrite'});}catch(e){perm='';}}
+  why=blocked();if(why)return {ok:false,why};
   if(perm!=='granted'){hjPzLastSet({at:new Date().toISOString(),auto,why:'permission',pending:P.n,n:0});if(!auto)toast(HJ_PZ_WHY.permission);return {ok:false,why:'permission'};}
   const L=navigator.locks;
-  if(L&&typeof L.request==='function')return L.request('hj-photo-zip-v1',{ifAvailable:true},lock=>lock?hjPzRunLocked(auto):{ok:false,why:'locked'}).then(r=>{if(r&&r.why==='locked'&&!auto)toast(HJ_PZ_WHY.locked);return r;});
-  return hjPzRunLocked(auto);
+  const run=()=>{const why=blocked();return why?{ok:false,why}:hjPzRunLocked(auto);};
+  if(L&&typeof L.request==='function')return L.request('hj-photo-zip-v1',{ifAvailable:true},lock=>lock?run():{ok:false,why:'locked'}).then(r=>{if(r&&r.why==='locked'&&!auto)toast(HJ_PZ_WHY.locked);return r;});
+  return run();
 }
 function hjPhotoZipAutoOn(){try{return localStorage.getItem(HJ_PZ_AUTO_KEY)!=='0';}catch(e){return true;}}
 function hjPhotoZipAutoSet(on){try{localStorage.setItem(HJ_PZ_AUTO_KEY,on?'1':'0');}catch(e){}if(!on){clearTimeout(__hjPzAutoTimer);__hjPzAutoTimer=null;}try{hjAuditAdd('settings','한 달 지난 사진 자동 ZIP 보관 '+(on?'켬':'끔'),1);}catch(e){}return hjPhotoZipAutoOn();}
@@ -40175,8 +40446,8 @@ function hjPhotoZipAutoSchedule(){
 async function hjPhotoZipAutoTry(){
   __hjPzAutoTimer=null;
   if(!hjPhotoZipAutoOn()||window.__hjPzBusy)return null;
-  const block=hjPhotoZipBlock();
-  if(['demo','stale','staff','nofolder','direct'].includes(block))return null;   // 이번에는 안 함 — 다음 폴더 읽기 뒤에 다시
+  const block=hjPhotoZipBlock(true);
+  if(['demo','stale','staff','nofolder','direct','server-newer'].includes(block))return null;   // 이번에는 안 함 — 다음 폴더 읽기 뒤에 다시
   if(block==='relay')return hjPhotoZipRun({auto:true});   // 서버 연결이 없다 — 기다려도 안 생긴다(마지막 결과에만 적는다)
   if(block||document.hidden||__modalCloseLocked){if(++__hjPzAutoTries<HJ_PZ_AUTO_TRIES)__hjPzAutoTimer=setTimeout(hjPhotoZipAutoTry,HJ_PZ_AUTO_RETRY_MS);return null;}
   try{return await hjPhotoZipRun({auto:true});}catch(e){return null;}
@@ -47841,7 +48112,7 @@ function moveSinglePhoto(id){
     `<p style="font-size:12.5px;color:var(--muted-2);margin:0 0 10px">‘${escapeHtml(f.name)}’을(를) 실제로 옮깁니다(복사 후 원본 삭제). 대상을 고르세요.</p>
      <select id="moveTarget" style="width:100%;padding:8px">${opts}</select>`,
     [{label:'취소',cls:'ghost',fn:closeModal},
-     {label:'이동',cls:'warn',fn:async()=>{
+     {label:'이동',cls:'warn',picker:true,fn:async()=>{
        const v=document.getElementById('moveTarget').value;
        if(!v){toast('대상을 선택하세요.');return;}
        closeModal();await doMovePhoto(f,v);
@@ -53605,7 +53876,7 @@ function hjReceiptAdd(opts){
   openModal('🧾 영수증 넣기','<div id="hjRcStart" style="font-size:13px;line-height:1.7">'+
     '<div id="rcDrop" data-rc-drop style="border:2px dashed var(--line-soft);border-radius:12px;padding:22px 12px;text-align:center;color:var(--muted)">여기에 영수증 사진을 끌어다 놓으세요<br><span style="font-size:11.5px">여러 장 한 번에 — 한 장씩 확인합니다</span></div>'+
     '<p class="hint" style="margin-top:8px">🔒 글자 읽기는 이 기기 안에서 합니다 — 영수증 사진을 바깥 서버로 보내지 않아요. 처음 한 번은 한글 인식 모델을 받느라 10~30초 걸립니다.</p></div>',
-    [{label:'📷 사진 고르기',cls:'clay',fn:pick},{label:'닫기',cls:'ghost',fn:closeModal}],true);
+    [{label:'📷 사진 고르기',cls:'clay',picker:true,fn:pick},{label:'닫기',cls:'ghost',fn:closeModal}],true);
   const drop=document.getElementById('rcDrop');
   if(drop){drop.ondragover=ev=>{ev.preventDefault();drop.style.borderColor='var(--clay)';};drop.ondragleave=()=>{drop.style.borderColor='';};
     drop.ondrop=ev=>{ev.preventDefault();ev.stopPropagation();const fs=[...((ev.dataTransfer&&ev.dataTransfer.files)||[])];if(fs.length)hjReceiptStart(fs,o);};}
@@ -55693,7 +55964,7 @@ function openModal(title,body,btns,wide){
   root.innerHTML=`<div class="modal-bg"><div class="modal${wide?' wide':''}" role="dialog" aria-modal="true" aria-labelledby="${titleId}" tabindex="-1"><div class="modal-head"><h3 id="${titleId}">${(window.escapeHtml?escapeHtml(String(title)):title)}</h3><button type="button" class="modal-close" aria-label="창 닫기" title="닫기">×</button></div><div class="mbody">${body}</div><div class="mfoot"></div></div></div>`;
   document.body.classList.add('modal-open');
   const foot=root.querySelector('.mfoot');
-  btns.forEach(b=>{const el=document.createElement('button');el.className=b.cls||'';el.textContent=b.label;el.onclick=b.fn;foot.appendChild(el);});
+  btns.forEach(b=>{const el=document.createElement('button');el.className=b.cls||'';el.textContent=b.label;el.onclick=b.fn;if(b.picker)el.dataset.filePicker='';foot.appendChild(el);});
   root.querySelector('.modal-close').onclick=closeModal;
   bindProjectSearch(root);
   root.querySelector('.modal-bg').addEventListener('click',e=>{if(e.target===root.querySelector('.modal-bg'))closeModal();});
@@ -55926,8 +56197,9 @@ function guardedAppStateWriteAtomic(data,expectedPointer,expectedStamp,recoveryS
     }catch(error){try{db.close();}catch(_){}reject(error);}};
   });
 }
-async function guardedPersistCurrentState(teamUpdate){
+async function guardedPersistCurrentState(teamUpdate,shouldPersist){
   return withAppStateWriteLock(async()=>{
+    if(shouldPersist&&!shouldPersist())return null;
     if(typeof __tabStale!=='undefined'&&__tabStale)throw new Error('stale appState conflict');
     if(state._demo)return teamUpdate?{saved:false}:false;
     if(teamUpdate&&(!Array.isArray(teamUpdate.teamNotes)||typeof teamUpdate.stillCurrent!=='function'||!teamUpdate.stillCurrent()))return {saved:false};
@@ -58525,27 +58797,63 @@ window.__hjLeadInboxBootDone=leadInboxBoot();
 /* ═══ /문의 접수함 당겨오기 ═══ */
 
 async function rememberDir(handle){try{await idbSet('lastDir',handle);}catch(e){}}
-async function tryRestoreDir(){
-  if(!FS_OK)return;
+// 브라우저 활성화를 쓰는 컨트롤은 그 클릭·키 입력에 폴더 권한을 함께 묻지 않는다.
+const HJ_FOLDER_GESTURE_EXCLUDE=[
+  '#btnMount','#rbOpen','#rbDismiss','input[type=file]','label:has(input[type=file])','[data-file-picker]',
+  '#btnGdPick','#btnGdPick2','#gdPickFolder','#btnZipPhotos','#bizAddPic','#qmStmt','#psrChat','#csFile','#csGoogle','#schIcsIn','#conImportPhone',
+  '#expReceipt','#btnReceiptAdd','#hjShareCapture','#supImport','#supImportSub','[data-ins-attach]','#adForm',
+  '[data-repaircluster]','.clfix[data-fix="folder"]','#pzRunNow','#alPerm','#btnAddCard','#qmImport',
+  '#mediaAdd','#mediaManager [data-op="local"]','#pbPick','#btnGdPhotos','#aptUnitUpload','#hjOutboxRestorePhotos',
+  '#bcRestore','#iwJson','[data-iw]:not([data-iw="device"])',
+  '[data-bizpic]','[data-mw-photo]','[data-mw-todophoto]','#mwReportPhoto',
+  '[data-mnav="__camera"]','[data-camera-project]','[data-camera-today]','#cameraUnassigned',
+  '[data-moreaction="scancard"]','[data-moreaction="scanreceipt"]','[data-moreaction="photoquote"]','button[data-phasebtn]'
+].join(',');
+async function tryRestoreDir(auto=true){   // 기기 자료 복원이 실패한 창은 줄만
+  if(!FS_OK||state.dirHandle)return;
   try{
-    const handle=await idbGet('lastDir');
-    if(!handle)return;
-    const perm=await handle.queryPermission({mode:'readwrite'});
+    const handle=await hjPhotoBefore(idbGet('lastDir'),HJ_PHOTO_FILE_LIMIT_MS);
     const bar=$('#restoreBar');
-    if(bar){bar.style.display='flex';bar.querySelector('.rb-name').textContent='📁 '+handle.name;
-      bar.querySelector('#rbOpen').onclick=async()=>{
-        if(hjDemoFolderBlocked())return;
-        let p=perm;
-        if(p!=='granted')p=await handle.requestPermission({mode:'readwrite'});
-        if(p!=='granted'){toast('폴더 권한이 필요합니다.');return;}
-        setMountedDirectory(handle);
-        bar.style.display='none';await scanDir();
-      };
-      bar.querySelector('#rbDismiss').onclick=()=>{bar.style.display='none';};
+    if(!handle||!bar||state.dirHandle)return;
+    const label=bar.querySelector('.rb-name');
+    const events=['pointerdown','pointerup','keydown'];
+    let asking=false;
+    const stopAsking=()=>events.forEach(type=>document.removeEventListener(type,firstGesture,true));
+    const listen=()=>events.forEach(type=>document.addEventListener(type,firstGesture,{capture:true,passive:true}));
+    const allowed=()=>!__hjPhotoDismissed&&!state.dirHandle&&!directOrganizedRoot(handle)&&hjAutoFolderAllowed();
+    const beginReading=()=>{
+      if(!allowed())return;
+      __hjPhotoDir=handle;__hjPhotoFirst=true;
+      label.textContent='📁 '+handle.name+' · 새 사진은 저절로 읽어요';
+      return hjScanNewPhotos(true);
+    };
+    async function firstGesture(e){
+      if(!e.isTrusted||asking||e.target?.closest?.(HJ_FOLDER_GESTURE_EXCLUDE)||navigator.userActivation?.isActive===false||!allowed())return;
+      asking=true;stopAsking();
+      try{
+        if(await handle.requestPermission({mode:'read'})==='granted')await beginReading();
+      }catch(e){}finally{asking=false;}
     }
+    bar.style.display='flex';label.textContent='📁 '+handle.name;
+    bar.querySelector('#rbOpen').onclick=async()=>{
+      if(hjDemoFolderBlocked()||state.dirHandle)return;
+      try{
+        if(await handle.requestPermission({mode:'readwrite'})!=='granted'){toast('폴더 권한이 필요합니다.');return;}
+        if(state.dirHandle)return;
+        stopAsking();
+        setMountedDirectory(handle);await scanDir();
+      }catch(e){toast('폴더를 연결하지 못했습니다.');}
+    };
+    bar.querySelector('#rbDismiss').onclick=()=>{
+      __hjPhotoDismissed=true;__hjPhotoDir=null;__hjPhotoFirst=false;stopAsking();bar.style.display='none';
+    };
+    if(!auto||!allowed())return;
+    const perm=await hjPhotoBefore(handle.queryPermission({mode:'read'}),HJ_PHOTO_FILE_LIMIT_MS);
+    if(!allowed())return;
+    if(perm==='granted')await beginReading();
+    else listen();
   }catch(e){}
 }
-tryRestoreDir();
 try{hjBrandApplyUI();}catch(e){}
 /* ═══ 홈페이지 상담 리드 인입 (manmool 공개 사이트 연동) ═══
    공개 사이트에서 ?lead=<base64url(JSON)> 로 넘어온 상담을 새 현장으로 등록.
@@ -58802,10 +59110,16 @@ function hjBuildTagApply(){
   try{setTimeout(()=>{appVersionAutoCheck().catch(()=>{});},2500);document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible')appVersionAutoCheck().catch(()=>{});});}catch(e){}
   // v622 손대지 않은 창은 새 판을 저절로 — 손댄 시각을 세고(누르기·키·터치·휠 · 보이게 됨·다시 보임·창 선택) 1분마다 hjVerIdleTick · 바꾼 뒤 첫 부팅에 한 번 알림
   try{['pointerdown','keydown','touchstart','wheel'].forEach(t=>document.addEventListener(t,()=>{__hjLastInputAt=Date.now();},{capture:true,passive:true}));document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible')__hjLastInputAt=Date.now();});window.addEventListener('pageshow',()=>{__hjLastInputAt=Date.now();});window.addEventListener('focus',()=>{__hjLastInputAt=Date.now();});setInterval(()=>{hjVerIdleTick();},60*1000);setTimeout(()=>{hjVerAutoNotice();},3000);}catch(e){}
-  // v614 🤖 클로드 요청함 알림 — 부팅 때(중계 설정 복원 순간) 이미 연결된 기기만 켠다(__hjCinboxArmed). 중계 부팅(동기화)이 끝나고 4초 뒤 한 번, 앱을 다시 볼 때,
-  // 첫 화면을 그릴 때(viewDashboard) — 합쳐 30분에 한 번 · 읽기만. 쓰다가 방금 연결한 기기는 다음에 열 때부터.
-  try{Promise.all([window.__hjRelayConfigDone,window.__hjRelayBootDone]).catch(()=>[]).then(r=>{if(!(r&&r[0]&&r[0].ready&&relayReady()))return;__hjCinboxArmed=true;setTimeout(()=>{hjClaudeInboxAutoCheck('boot');},4000);setTimeout(()=>{hjKakaoOpenCheck();},6000);setInterval(()=>{hjKakaoAutoTick();},60*1000);});document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible'){hjClaudeInboxAutoCheck('visible');setTimeout(()=>{hjKakaoOpenCheck();},1500);}});}catch(e){}
 }catch(e){}})();
+// v638 로컬 복원과 중계 동기화 뒤에 폴더를 읽는다. 요청함 자동 확인은 v614 그대로 — 중계 설정 복원 때 이미 연결된 기기에서만(복원 결과와는 따로) 켠다.
+// 첫 사진 읽기는 최대 60초 기다린다. 수동 전체 스캔과 폴더 저장본은 부팅 경로에서 열지 않는다.
+try{window.__hjFolderBootDone=(async()=>{
+  const restored=await Promise.resolve(window.__hjRestoreDone).catch(()=>null);
+  const relay=await Promise.all([window.__hjRelayConfigDone,window.__hjRelayBootDone]).catch(()=>[]);
+  try{await hjPhotoBefore(tryRestoreDir(!!(restored&&restored.ok)),HJ_PHOTO_SCAN_LIMIT_MS);}catch(e){}
+  if(relay&&relay[0]&&relay[0].ready&&relayReady()){__hjCinboxArmed=true;setTimeout(()=>{hjClaudeInboxAutoCheck('boot');},4000);setTimeout(()=>{hjKakaoOpenCheck();},6000);}
+  setInterval(()=>{hjKakaoAutoTick();},60*1000);   // 새 사진 읽기는 중계 연결과 따로 돈다(요청 읽기는 hjKakaoAutoTick 이 __hjCinboxArmed 를 본다)
+})().catch(()=>{});document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible'){hjClaudeInboxAutoCheck('visible');setTimeout(()=>{hjKakaoOpenCheck();},1500);}});}catch(e){}
 </script>
 
 <script src="./media-safety.js"></script>

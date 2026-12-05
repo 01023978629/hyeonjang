@@ -114,7 +114,7 @@ async function test(name, fn) { await fn(); passed++; console.log('PASS kakaotic
 
 (async () => {
   await test('① 5분마다 — 1분 깨우기 · 5분 안이면 요청 0 · 지나면 읽고 넣음 · 30분 알림 확인도 셈 (TICK)', async () => {
-    assert.match(appCode, /__hjCinboxArmed=true;[^\n]*setInterval\(\(\)=>\{hjKakaoAutoTick\(\);\},60\*1000\)/, '부팅(중계 연결) 뒤 1분마다 깨우기를 건다');
+    assert.match(appCode, /__hjCinboxArmed=true;[^\n]*\n  setInterval\(\(\)=>\{hjKakaoAutoTick\(\);\},60\*1000\)/, '부팅 뒤 1분마다 깨우기를 건다');
     fileJson = { requests: [prj('kb-20261123-174313-a1009', '용문동 257-10')] };
     reset();
     assert.equal(await tick(), true);
