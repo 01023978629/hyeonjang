@@ -94,6 +94,7 @@ function createKit({ APP, html, browser }) {
     await context.addInitScript(o => {
       if (o.onb) localStorage.setItem('hj_onboard_done', '1');
       localStorage.setItem('hj_gcal_auto', '0'); localStorage.setItem('hj_ver_checked_at', String(Date.now()));
+      localStorage.setItem('hj_dash_full', '1');   // v641 하루 창은 첫 화면 브리핑·매출 칸을 켠 기기에서만 — 켠 기기로 검사
       localStorage.setItem('hj_last_backup', JSON.stringify({ at: Date.now(), kind: 'test' }));
       if (o.notify) {   // 🔔 시스템 알림 — 허용된 기기처럼, 보낸 알림은 __notes 에
         window.__notes = [];
