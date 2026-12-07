@@ -11,7 +11,7 @@
 - 열 때 저절로 뜨는 하루 창 넷(🌅 아침 브리핑·🤖 오늘의 브리핑·📅 주간 브리핑·📊 운영 리포트 — 모두 수금·매출 숫자가 든다): `hjDailyAutoPick` 이 null, `hjDailyAutoOwed` 는 false(한눈 보기를 막지 않음).
 - 남긴 것: 일정·오늘 할 일·파수꾼·🤖 AI 비서·🗺 지도·자료 건강·챙길 일·백업·진행 단계 분포(+보관 현장 수). 자료·계산·저장 형식(serializeData)은 그대로 — 견적·정산(📑 내역서)·💼 회계 탭과 AI 비서·더보기에서 부르는 창(월말 결산·경영 현황 등)도 그대로 열린다.
 - 되돌리기: ⚙️ 설정 → ⭐ 기타 → '첫 화면에 ☀️ 오늘의 브리핑·매출 칸 보이기'(`#hjDashFullToggle` → `hjDashFullSet`, 이 기기 localStorage `hj_dash_full='1'`). 켜면 v640 과 같은 화면.
-- 검사: 새 `tests/dashlite-v641.e2e.js` 6/6(변이 `HJ_V641_MUTATION` money-gate·auto-gate, `HJ_V641_BASELINE=c529957`(v640) 은 ①에서 실패). 대시보드 돈 칸·브리핑·하루 창을 보는 기존 검사 17개(brief-actions·briefslim-v564·briefweather-v563·dailyfix-v586·darkcards-v453·dash-cards·margin1280-v464·marginstmt-v562·moneyboard-v548·nav5-v550·numwrap2-v542·pcdark-v452·polish-v456·salesbasis-v561·salesdefault-v589·uiux, morningboot-v592.lib.js)는 시작할 때 `hj_dash_full='1'` 을 넣어 켠 화면을 그대로 검사한다.
+- 검사: 새 `tests/dashlite-v641.e2e.js` 6/6(변이 `HJ_V641_MUTATION` money-gate·auto-gate, `HJ_V641_BASELINE=c529957`(v640) 은 ①에서 실패). 대시보드 돈 칸·브리핑·하루 창을 보는 기존 검사 22개(brief-actions·briefslim-v564·briefweather-v563·dailyfix-v586·darkcards-v453·dash-cards·leakquote-v421·margin·margin1280-v464·marginstmt-v562·material2-v455·mobile-tap-table·moneyboard-v548·nav5-v550·numwrap2-v542·pcdark-v452·photo-safety-ui·polish-v456·salesbasis-v561·salesdefault-v589·uiux, morningboot-v592.lib.js)는 시작할 때 `hj_dash_full='1'` 을 넣어 켠 화면을 그대로 검사한다.
 
 ## 2026-12-08 v640 `hyeonjang-v640-neon2` — Gemini 4 Neon 2회차(v637 3차 검토)에서 남은 낮은 지적 3건
 

@@ -27,7 +27,7 @@ let browser;
     }return route.continue();
   });
   const page=await ctx.newPage(),errors=[];page.on('pageerror',e=>errors.push(String(e)));page.setDefaultTimeout(12000);
-  await page.addInitScript(()=>{localStorage.setItem('hj_onboard_done','1');localStorage.setItem('hj_ver_checked_at',String(Date.now()));});
+  await page.addInitScript(()=>{localStorage.setItem('hj_onboard_done','1');localStorage.setItem('hj_dash_full','1');localStorage.setItem('hj_ver_checked_at',String(Date.now()));});
   async function boot(){
     await page.goto(ORIGIN+'/index.html',{waitUntil:'domcontentloaded'});
     await page.waitForFunction(()=>window.__hjRestoreDone&&window.__hjRelayConfigDone&&window.__hjOfficeOpsBootDone&&window.__hjRelayBootDone);

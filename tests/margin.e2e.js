@@ -21,7 +21,7 @@ function assert(cond, msg) { if (!cond) throw new Error('assert: ' + msg); }
   const page = await ctx.newPage();
   const errs = [];
   page.on('pageerror', e => errs.push(String(e)));
-  await page.addInitScript(() => { try { localStorage.setItem('hj_onboard_done', '1'); } catch (e) {} });
+  await page.addInitScript(() => { try { localStorage.setItem('hj_onboard_done', '1'); localStorage.setItem('hj_dash_full', '1'); } catch (e) {} });   /* v641 첫 화면 브리핑·매출 칸을 켠 화면으로 검사 */
   await page.goto(APP, { waitUntil: 'domcontentloaded' });
   await page.waitForTimeout(1400);
 
