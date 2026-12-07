@@ -12,6 +12,8 @@ const MUT = {
   'date-no-system': ['HJ_CHAT_MOBILE_SYS_RE.test(next)||', ''],
   'system-any-time': [String.raw`\s*(?:오전|오후)\s*\d+:\d+[,:]\s/`, String.raw`\s*(?:오전|오후)?\s*\d+:\d+/`],
   'date-wide-month-day': [String.raw`\s*(\d{1,2})(?:월|\.)\s*(\d{1,2})(?:일|\.)?`, String.raw`\s*(\d{1,3})(?:월|\.)\s*(\d{1,3})(?:일|\.)?`],
+  // v640 Neon 2회차: PC 머리줄의 오전·오후를 다시 선택으로 돌리면 본문 속 '[말머리] [14:00]' 줄과 뒤 현장 줄이 빠진다.
+  'v640-pc-ampm-optional': [String.raw`\s*\[(오전|오후)\s*(\d+):(\d+)\]`, String.raw`\s*\[(오전|오후)?\s*(\d+):(\d+)\]`],
 };
 let html = fs.readFileSync(path.join(__dirname, '..', 'index.html'), 'utf8');
 const mutation = process.env.HJ_V637_MUTATION;
@@ -185,7 +187,9 @@ for (const { name, header, msg } of timeFormats) {
       msg('오후 12:59', '정오'), msg('오후 11:59', '끝'),
     ].join('\n');
     const result = parse(raw).msgs;
-    assert.deepEqual(Array.from(result, ({ text }) => text), ['시작\n정상 둘째 줄', '정오', '끝'], invalid);
+    // v640: PC 내보내기 머리줄은 늘 오전·오후가 있다 — 오전·오후 없는 '[테스트] [24:00]' 줄은 머리줄이 아니라 앞 글의 본문.
+    const pcBody = name === 'PC' && !/^오[전후] /.test(invalid);
+    assert.deepEqual(Array.from(result, ({ text }) => text), [pcBody ? `시작\n정상 둘째 줄\n${msg(invalid, '오류')}\n오류 뒤 줄` : '시작\n정상 둘째 줄', '정오', '끝'], invalid);
     assert.deepEqual(Array.from(result, stamp), [[2024, 2, 29, 0, 0], [2024, 2, 29, 12, 59], [2024, 2, 29, 23, 59]], invalid);
   }
   console.log('PASS ' + name + ': 없는 시각 거부·자정과 정오 보존');
@@ -254,6 +258,16 @@ for (const { header, msg } of timeFormats) {
   checkReportContinuation(header, msg, '2026.12.8\n2026.12.9 10:00 철거 시작');
 }
 console.log('PASS 모바일: 날짜 머리줄 뒤 알림 줄 4건 · 본문 속 날짜 뒤 일정 줄 3건');
+
+// v640 Neon 2회차: 본문 속 '[말머리] [시:분]' 줄(오전·오후 없음)은 PC 내보내기에서도 본문 — 그 줄과 뒤 현장 줄을 버리지 않는다.
+for (const { header, msg } of timeFormats) {
+  for (const line of ['[일정] [14:00] 방문 예정', '[101동] [1:100] 도면', '[방수] [1:2] 배합']) {
+    checkReportContinuation(header, msg, line);
+  }
+  // 본문 속 날짜 줄 바로 뒤에 그런 줄이 와도 날짜 줄은 머리줄이 아니다.
+  checkReportContinuation(header, msg, '2026.12.8\n[일정] [14:00] 철거 시작');
+}
+console.log('PASS PC·모바일: 오전·오후 없는 [말머리] [시:분] 본문 줄 12건과 사진 보고의 현장 유지');
 
 async function checkPhotoReports() {
   const raw = [

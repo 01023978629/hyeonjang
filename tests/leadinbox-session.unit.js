@@ -14,6 +14,12 @@ const MUT = {
   'approval-hide-after-relogin': ["if(__leadInbox.url!==snap.url||(error?.stale&&error.confirmed))return false;", "if(__leadInbox.url!==snap.url||(error?.stale&&(error.confirmed||__leadInbox.session)))return false;"],
   'approval-hide-other-error': ["if(__leadInbox.url!==snap.url||(error?.stale&&error.confirmed))return false;", "if(__leadInbox.url!==snap.url||(error?.stale&&(error.confirmed||!error.serverExpired)))return false;"],
   'approval-ignore-confirmed': ['leadInboxStaleError(valid&&result.ok===true)', 'leadInboxStaleError()'],
+  // v640 Neon 2회차 3·4
+  'v640-retry-id-drop-on-error': ['if(reply.ok&&__leadInbox.req[key]===requestId)', 'if(__leadInbox.req[key]===requestId)'],
+  'v640-register-lost-silent': ['if(__leadInbox.url===origin.url&&(LEAD_INBOX_NEXT', 'if(false&&(LEAD_INBOX_NEXT'],
+  'v640-register-lost-any-url': ['if(__leadInbox.url===origin.url&&(LEAD_INBOX_NEXT', 'if((LEAD_INBOX_NEXT'],
+  'v640-register-lost-any-status': ["(LEAD_INBOX_NEXT[leadInboxStatusOf(via)]||[]).includes('승인'))leadInboxApproveFailToast", 'true)leadInboxApproveFailToast'],
+  'v640-register-lost-message': ['leadInboxApproveFailToast(!__leadInbox.session)', 'leadInboxApproveFailToast(false)'],
 };
 let html = fs.readFileSync(path.join(__dirname, '..', 'index.html'), 'utf8');
 const mutation = process.env.HJ_V637_MUTATION;
@@ -624,6 +630,67 @@ async function checkMemoAfterExpiry() {
   assert.deepEqual(Object.keys(app.state.memo), [], '다른 접수함 주소에는 메모를 넘기지 않는다');
 }
 
+// v640 Neon 2회차 3. 응답을 잃은 판정을 다시 보냈다가 만료로 끝나도 같은 요청 ID 를 남긴다 —
+// 서버는 성공한 판정만 ID 를 적으므로, 다시 로그인해 보내면 이미 들어간 판정을 중복으로 알아본다('바꿀 수 없는 상태' 오류 대신).
+async function checkRetryIdAfterExpiry() {
+  const { app, draft } = await startPreview();
+  enterMemo(app, '가상 보류 사유');
+  const lost = app.leadInboxDecideClick(draft, '보류');
+  const firstId = app.requests[0].body.payload.requestId;
+  app.requests[0].fail();
+  assert.equal(await lost, false);
+  const expiredRetry = app.leadInboxDecideClick(draft, '보류');
+  assert.equal(app.requests[1].body.payload.requestId, firstId);
+  app.requests[1].reply(expired);
+  assert.equal(await expiredRetry, false);
+  assert.equal(app.state.req[draft.via.leadId + '|보류'], firstId, '만료 답은 요청 ID 를 지우지 않는다');
+  assert.match(app.modal().body, /data-lead-inbox-login/);
+  app.modal().elements.get('leadInboxCode').value = 'synthetic-admin';
+  const relogin = app.leadInboxLoginSubmit();
+  app.requests[2].reply(login(session('b')));
+  assert.equal(await relogin, true);
+  app.requests[3].reply(list('신규', 1, [syntheticLead]));
+  await settle();
+  assert.equal(await app.leadInboxOpenLead(draft.via.leadId), true);
+  const again = app.leadInboxDecideClick(app.getDraft(), '보류');
+  const last = app.requests.at(-1);
+  assert.equal(last.body.action, 'leadDecide');
+  assert.equal(last.body.payload.requestId, firstId, '다시 로그인한 뒤에도 같은 ID 로 보낸다');
+  last.reply({ ok: true, duplicate: true, lead: { status: '보류' } });
+  assert.equal(await again, true);
+  assert.equal(app.leadInboxStatusOf(draft.via), '보류');
+  assert.deepEqual(Object.keys(app.state.req), [], '성공한 답은 ID 를 비운다');
+}
+
+// v640 Neon 2회차 4. 미리보기를 연 로그인이 풀린 뒤 등록하면 새 로그인으로 승인하지는 않되, 같은 접수함이면 한 번 알린다.
+async function checkRegisterAfterSessionLost(kind) {
+  const { app, draft } = await startPreview(kind === 'approved' ? { ...syntheticLead, status: '승인' } : syntheticLead);
+  app.closeModal();
+  app.leadInboxView();
+  app.requests[0].reply(expired);
+  await settle();
+  assert.equal(app.state.session, null);
+  if (kind === 'relogin') {
+    app.modal().elements.get('leadInboxCode').value = 'synthetic-admin';
+    const pending = app.leadInboxLoginSubmit();
+    app.requests[1].reply(login(session('b')));
+    assert.equal(await pending, true);
+    app.requests[2].reply(list('신규', 1, [syntheticLead]));
+    await settle();
+  } else if (kind === 'different-url') {
+    app.leadInboxUseUrl(inboxUrl('B'));
+  }
+  const sent = app.requests.length;
+  assert.equal(await app.leadInboxAfterRegister(draft.via, '가상 현장', 'site'), false);
+  assert.equal(app.requests.length, sent, '미리보기를 연 로그인이 아니면 승인 요청을 보내지 않는다');
+  if (kind === 'different-url' || kind === 'approved') {
+    assert.deepEqual(app.toasts, [], kind);
+    return;
+  }
+  assert.equal(app.toasts.length, 1, kind + ': 승인 못 한 것을 한 번 알린다');
+  assert.match(app.toasts[0], kind === 'relogin' ? /등록은 됐지만 접수함 '승인' 표시를 못 했어요/ : /로그인이 만료돼 '승인' 표시를 못 했어요/);
+}
+
 let finished = false;
 process.on('exit', code => {
   if (!finished && code === 0) {
@@ -678,8 +745,10 @@ async function main() {
   for (const kind of ['relogin', 'network', 'server-error', 'timeout', 'different-url']) await checkLateApprovalFailure(kind);
   await checkDecisionExpiryAfterApproval();
   await checkMemoAfterExpiry();
+  await checkRetryIdAfterExpiry();
+  for (const kind of ['expired', 'relogin', 'different-url', 'approved']) await checkRegisterAfterSessionLost(kind);
   finished = true;
-  console.log('37/37 PASS: 접수함 창·세션 격리, 판정과 목록 순서, A/S 현장 선택, 등록 뒤 승인 실패');
+  console.log('42/42 PASS: 접수함 창·세션 격리, 판정과 목록 순서, A/S 현장 선택, 등록 뒤 승인 실패, v640 만료 뒤 같은 ID·로그인 풀린 등록 안내');
 }
 
 main().catch(error => { console.error(error); process.exitCode = 1; });

@@ -3,6 +3,20 @@
 > 이 저장소에서 작업하는 모든 AI 에이전트(Codex·Claude)가 시작 전에 읽는 문서.
 > 2026-09-07 기준. 낡은 내용을 발견하면 **이 문서부터 고쳐라.**
 
+## 2026-12-08 v640 `hyeonjang-v640-neon2` — Gemini 4 Neon 2회차(v637 3차 검토)에서 남은 낮은 지적 3건
+
+대표 12/8 휴대폰 Antigravity 원격 제어로 Neon 이 v637 3차(0422bdc)를 검토 → Claude 가 main(v639)과 대조: 높음 1건(늦은 판정 답)은 4차에서 이미 고침, 아래 3건이 남아 고침.
+- **카톡 가져오기(PC 내보내기):** `HJ_CHAT_PC_MSG_RE` 의 오전·오후를 다시 필수로(v636 처럼). v637 이 선택으로 바꿔 본문 속 `[일정] [14:00] 방문 예정`·`[101동] [1:100] 도면` 같은 줄을
+  머리줄로 보고(시각 무효 → `last=null`) 그 줄과 뒤 현장 줄을 버렸다 → 사진 보고의 현장 짝짓기를 놓침. 오전·오후가 있고 숫자가 틀린 줄(`[오후 13:05]`·`[오전 9:000]`)은 그대로 경계.
+  날짜 줄 머리 판정의 다음 줄 검사도 같은 식을 쓰므로 함께 엄격해진다. 그래서 오전·오후 없는 PC `[테스트] [24:00]` 은 이제 앞 글의 본문(chat-date 기대값 바꿈).
+- **접수함 판정 재시도 ID:** `leadInboxDecide` 의 onReply 는 `reply.ok` 일 때만 `__leadInbox.req[key]` 를 지운다(v637 은 오류 답에도 지움).
+  서버(만물웹 apps-script-lead-inbox `leadDecide_`)는 세션 확인이 ID 중복 확인보다 먼저이고 성공한 판정만 이력에 ID 를 적는다 →
+  응답을 잃은 첫 요청이 서버엔 들어간 뒤 재시도가 만료로 끝나도 같은 ID 를 남겨, 다시 로그인해 보내면 `duplicate:true` 로 알아본다(전에는 새 ID → `invalid-transition` 안내).
+- **등록 뒤 승인 안내:** `leadInboxAfterRegister` 의 첫 origin 검사(미리보기를 연 로그인이 그사이 풀림)는 새 로그인으로 승인하지 않는 것은 그대로,
+  같은 접수함 주소이고 그 문의가 아직 승인 가능하면 `leadInboxApproveFailToast`(만료면 '로그인이 만료돼', 다시 로그인했으면 일반 문구)를 한 번 띄운다. 주소가 바뀌었거나 이미 승인이면 조용히.
+- 검사: `tests/chat-date.unit.js`(+12건, 변이 `v640-pc-ampm-optional`) · `tests/leadinbox-session.unit.js` 42/42(+5, 변이 `v640-*` 5개) — 두 파일의 옛 변이 14개 포함 20개 모두 잡힘(`HJ_V637_MUTATION`).
+  빠른 검사 88/88 · 관련 e2e 6/6(chatnewsite-v602·chatphoto-v528·leadinbox-pull-v612·reportfill-v408·web-work-bridge·webwork-as-v612).
+
 ## 2026-12-07 v639 `hyeonjang-v639-docsum` — 현장 화면 '📁 PC 문서함'(카톡봇 v1.9.60 문서함 요약)
 
 대표 12/7 '이어서 개발 · 계약서도 편하게 쓸 수 있게 · 1,2번 진행' — 2번이 이 판. 카톡봇 v1.9.59(관리 프로그램 계약서 쓰기)·v1.9.60(요약 쓰기)과 한 묶음.
