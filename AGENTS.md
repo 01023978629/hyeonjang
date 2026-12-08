@@ -12,6 +12,7 @@
 - 남긴 것: 일정·오늘 할 일·파수꾼·🤖 AI 비서·🗺 지도·자료 건강·챙길 일·백업·진행 단계 분포(+보관 현장 수). 자료·계산·저장 형식(serializeData)은 그대로 — 견적·정산(📑 내역서)·💼 회계 탭과 AI 비서·더보기에서 부르는 창(월말 결산·경영 현황 등)도 그대로 열린다.
 - 되돌리기: ⚙️ 설정 → ⭐ 기타 → '첫 화면에 ☀️ 오늘의 브리핑·매출 칸 보이기'(`#hjDashFullToggle` → `hjDashFullSet`, 이 기기 localStorage `hj_dash_full='1'`). 켜면 v640 과 같은 화면.
 - 검사: 새 `tests/dashlite-v641.e2e.js` 6/6(변이 `HJ_V641_MUTATION` money-gate·auto-gate, `HJ_V641_BASELINE=c529957`(v640) 은 ①에서 실패). 대시보드 돈 칸·브리핑·하루 창을 보는 기존 검사 22개(brief-actions·briefslim-v564·briefweather-v563·dailyfix-v586·darkcards-v453·dash-cards·leakquote-v421·margin·margin1280-v464·marginstmt-v562·material2-v455·mobile-tap-table·moneyboard-v548·nav5-v550·numwrap2-v542·pcdark-v452·photo-safety-ui·polish-v456·salesbasis-v561·salesdefault-v589·uiux, morningboot-v592.lib.js)는 시작할 때 `hj_dash_full='1'` 을 넣어 켠 화면을 그대로 검사한다.
+- CI 안정화(PR 첫 검사 실패 뒤 더함): `warrantycare-v438`(병렬·단독 재시도 둘 다)·`leakdetect-v420`(병렬 한 번)이 **방금 누른 단추** 높이를 43.99998px 로 쟀다 — `button{transition:transform .08s}` + `button:hover{transform:translateY(-1px)}` 들뜸 중이라 경계 좌표가 소수가 되어 생기는 계산 오차다(앱 문제 아님 · PC 에서도 누른 직후 0.15초 동안 잰 123번 중 5번이 43.99997/44.00003). 두 검사는 크기를 화면 배치 단위(1/64px)로 반올림해 잰다. `warrantycare-v438` 은 실패하면 오류 요약을 마지막 줄에 한 번 더 찍는다(실행기 `run-all.js` 가 끝 20줄만 보여 줘 창 글에 오류가 가려졌다).
 
 ## 2026-12-08 v640 `hyeonjang-v640-neon2` — Gemini 4 Neon 2회차(v637 3차 검토)에서 남은 낮은 지적 3건
 

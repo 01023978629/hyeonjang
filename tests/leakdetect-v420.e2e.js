@@ -97,7 +97,8 @@ const baseline = process.env.HJ_V420_BASELINE && execFileSync('git', ['show', pr
   });
   await test('real save retains zero measurements and asks before changing dispatch stage', async () => {
     await seed(); await detect(); await fillDetect();
-    const sizes = await page.locator('#hjLeakMethods button, #hjLeakDetectSave').evaluateAll(nodes => nodes.map(node => ({ text: node.textContent, h: node.getBoundingClientRect().height })));
+    // v641 방금 누른 단추는 :hover 들뜸(transform .08s) 중이라 높이가 43.99997px 로 잡힐 수 있다(CI 병렬 실패) — 화면 배치 단위(1/64px)로 반올림해 잰다
+    const sizes = await page.locator('#hjLeakMethods button, #hjLeakDetectSave').evaluateAll(nodes => nodes.map(node => ({ text: node.textContent, h: Math.round(node.getBoundingClientRect().height * 64) / 64 })));
     assert.equal(sizes.length, 11); assert(sizes.every(item => item.h >= 44), JSON.stringify(sizes));
     assert(await page.locator('#modalRoot .modal').evaluate(node => node.scrollWidth <= node.clientWidth + 1)); await shot('01-leak-detect');
     await page.locator('#hjLeakDetectSave').click(); await page.locator('#hjLeakStay').waitFor({ state: 'visible' });
