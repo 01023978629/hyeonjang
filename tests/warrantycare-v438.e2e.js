@@ -5,6 +5,7 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
 const { execFileSync } = require('node:child_process');
+const { waitForTouchLayout } = require('./test-stability-fixture');
 let chromium;
 try { ({ chromium } = require('/opt/node22/lib/node_modules/playwright')); } catch (_) { ({ chromium } = require('playwright')); }
 const APP = process.env.HJ_TEST_APP || 'http://127.0.0.1:8299/index.html', ORIGIN = new URL(APP).origin;
@@ -89,6 +90,8 @@ let browser, passed = 0, page;
     await page.screenshot({ path: path.join(process.env.HJ_V438_SHOTS, name + '.png'), fullPage: false, animations: 'disabled' });
   }
   const tapOk = async selector => {
+    // v641 방금 누른 단추는 :hover 들뜸(transform .08s) 중이라 높이가 43.99997px 로 잡힐 수 있다(CI 두 번 실패) — 전환이 끝난 뒤 잰다(크기값·44px 기준은 보정하지 않는다)
+    await waitForTouchLayout(page, selector);
     const sizes = await page.locator(selector).evaluateAll(nodes => nodes.filter(n => n.getClientRects().length).map(n => ({ h: n.getBoundingClientRect().height, w: n.getBoundingClientRect().width })));
     assert(sizes.length, selector + ' rendered'); assert(sizes.every(s => s.h >= 44 && s.w >= 44), selector + ' ' + JSON.stringify(sizes));
   };
@@ -160,5 +163,5 @@ let browser, passed = 0, page;
   });
   console.log(`warrantycare-v438: ${passed}/${passed} PASS; synthetic data; external writes=0`);
   await context.close();
-})().catch(async error => { console.error('FAIL warrantycare-v438', error.stack || error); try { console.error('modal:', await page.evaluate(() => (document.querySelector('#modalRoot') || {}).innerText || '').then(t => t.slice(0, 700))); } catch (_) {} process.exitCode = 1; })
+})().catch(async error => { console.error('FAIL warrantycare-v438', error.stack || error); try { console.error('modal:', await page.evaluate(() => (document.querySelector('#modalRoot') || {}).innerText || '').then(t => t.slice(0, 700))); } catch (_) {} console.error('FAIL warrantycare-v438 요약: ' + String((error && error.message) || error).split('\n').slice(0, 6).join(' / ').slice(0, 500)); process.exitCode = 1; })   // v641 실행기는 끝 20줄만 보여 준다 — 오류 요약을 창 글 뒤에 한 줄로
   .finally(async () => { if (browser) await browser.close(); });

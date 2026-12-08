@@ -3,6 +3,17 @@
 > 이 저장소에서 작업하는 모든 AI 에이전트(Codex·Claude)가 시작 전에 읽는 문서.
 > 2026-09-07 기준. 낡은 내용을 발견하면 **이 문서부터 고쳐라.**
 
+## 2026-12-08 v641 `hyeonjang-v641-dashlite` — 첫 화면에서 ☀️ 오늘의 브리핑·매출 칸 빼기
+
+대표 지시(12/8) "현장 웹에 오늘의 브리핑, 매출관련 제거해줘". **기본(이 기기에 `hj_dash_full` 없음)** 운영 대시보드에서 뺀 것:
+- ☀️ 오늘의 브리핑 카드(`hjDailyBriefHTML`) · 🌅 오늘 브리핑 단추 · 돈 단추(📊 주간 리포트·🗓 월말 결산·📊 경영 현황·📈 거래처 장부·📊 수익 분석).
+- 돈 칸 — KPI(총 견적·매출·지출·마진·수금 완료)·수금률·💼 돈 흐름(`hjMoneyBoardHTML`)·현장별 현황(수금액 입력)·현장별 지출·마진 표(원가 입력)·정산 엑셀/세무 분기 단추·견적서 내역·월별 견적 현황. 현장이 없는 첫 화면의 견적서 내역·월별 견적 현황도.
+- 열 때 저절로 뜨는 하루 창 넷(🌅 아침 브리핑·🤖 오늘의 브리핑·📅 주간 브리핑·📊 운영 리포트 — 모두 수금·매출 숫자가 든다): `hjDailyAutoPick` 이 null, `hjDailyAutoOwed` 는 false(한눈 보기를 막지 않음).
+- 남긴 것: 일정·오늘 할 일·파수꾼·🤖 AI 비서·🗺 지도·자료 건강·챙길 일·백업·진행 단계 분포(+보관 현장 수). 자료·계산·저장 형식(serializeData)은 그대로 — 견적·정산(📑 내역서)·💼 회계 탭과 AI 비서·더보기에서 부르는 창(월말 결산·경영 현황 등)도 그대로 열린다.
+- 되돌리기: ⚙️ 설정 → ⭐ 기타 → '첫 화면에 ☀️ 오늘의 브리핑·매출 칸 보이기'(`#hjDashFullToggle` → `hjDashFullSet`, 이 기기 localStorage `hj_dash_full='1'`). 켜면 v640 과 같은 화면.
+- 검사: 새 `tests/dashlite-v641.e2e.js` 6/6(변이 `HJ_V641_MUTATION` money-gate·auto-gate, `HJ_V641_BASELINE=c529957`(v640) 은 ①에서 실패). 대시보드 돈 칸·브리핑·하루 창을 보는 기존 검사 22개(brief-actions·briefslim-v564·briefweather-v563·dailyfix-v586·darkcards-v453·dash-cards·leakquote-v421·margin·margin1280-v464·marginstmt-v562·material2-v455·mobile-tap-table·moneyboard-v548·nav5-v550·numwrap2-v542·pcdark-v452·photo-safety-ui·polish-v456·salesbasis-v561·salesdefault-v589·uiux, morningboot-v592.lib.js)는 시작할 때 `hj_dash_full='1'` 을 넣어 켠 화면을 그대로 검사한다.
+- CI 안정화(PR 첫 검사 실패 뒤 더함): `warrantycare-v438`(병렬·단독 재시도 둘 다)·`leakdetect-v420`(병렬 한 번)이 **방금 누른 단추** 높이를 43.99998px 로 쟀다 — `button{transition:transform .08s}` + `button:hover{transform:translateY(-1px)}` 들뜸 중이라 경계 좌표가 소수가 되어 생기는 계산 오차다(앱 문제 아님 · PC 에서도 누른 직후 0.15초 동안 잰 123번 중 5번이 43.99997/44.00003). 두 검사는 저장소 도우미 `waitForTouchLayout`(tests/test-stability-fixture.js — 전환·예약 렌더가 끝난 뒤 재고, 크기값·44px 기준은 보정하지 않는다)으로 잰다(처음 올린 1/64px 반올림은 그 규칙에 어긋나 되돌림). `warrantycare-v438` 은 실패하면 오류 요약을 마지막 줄에 한 번 더 찍는다(실행기 `run-all.js` 가 끝 20줄만 보여 줘 창 글에 오류가 가려졌다). 두 번째 검사에서는 549개가 다 통과했고, 변이 점검(`test-stability.mutations.js`)의 단독 기준 실행에서 `warranty-v313` ⑤(⑦)이 '공정' 알림을 8초 안에 못 봤다(같은 실행의 전체 검사·PC 12번은 통과) — 알림을 화면 글 대신 `toast` 부른 기록으로 보고 15초까지 기다린다. 결과 확인 8초는 그대로라 `warranty-stale-photo` 변이는 여전히 ⑤(⑦)에서 잡힌다.
+
 ## 2026-12-08 v640 `hyeonjang-v640-neon2` — Gemini 4 Neon 2회차(v637 3차 검토)에서 남은 낮은 지적 3건
 
 대표 12/8 휴대폰 Antigravity 원격 제어로 Neon 이 v637 3차(0422bdc)를 검토 → Claude 가 main(v639)과 대조: 높음 1건(늦은 판정 답)은 4차에서 이미 고침, 아래 3건이 남아 고침.

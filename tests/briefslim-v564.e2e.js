@@ -41,7 +41,7 @@ async function open(width) {
     if (!read) network.writes++;
     return route.abort('blockedbyclient');
   });
-  await page.addInitScript(() => { localStorage.setItem('hj_onboard_done', '1'); localStorage.setItem('hj_gcal_auto', '0'); localStorage.setItem('hj_ver_checked_at', String(Date.now())); localStorage.setItem('hj_last_backup', JSON.stringify({ at: Date.now(), kind: 'file' })); });
+  await page.addInitScript(() => { localStorage.setItem('hj_onboard_done', '1'); localStorage.setItem('hj_dash_full', '1');   /* v641 첫 화면 브리핑·매출 칸을 켠 화면으로 검사 */ localStorage.setItem('hj_gcal_auto', '0'); localStorage.setItem('hj_ver_checked_at', String(Date.now())); localStorage.setItem('hj_last_backup', JSON.stringify({ at: Date.now(), kind: 'file' })); });
   await page.goto(APP, { waitUntil: 'domcontentloaded' });
   await page.waitForFunction(keys => typeof serializeData === 'function' && keys.every(key => !!window[key]), BOOT);
   await page.evaluate(async keys => {

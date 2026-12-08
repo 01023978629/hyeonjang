@@ -33,7 +33,7 @@ async function boot(browser, viewport, mobile) {
   page.setDefaultTimeout(9000);
   page.__errors = [];
   page.on('pageerror', e => page.__errors.push(String(e.message).slice(0, 160)));
-  await page.addInitScript(() => { try { localStorage.setItem('hj_onboard_done', '1'); } catch (e) {} });
+  await page.addInitScript(() => { try { localStorage.setItem('hj_onboard_done', '1'); localStorage.setItem('hj_dash_full', '1');   /* v641 첫 화면 브리핑·매출 칸을 켠 화면으로 검사 */ } catch (e) {} });
   await page.goto(APP, { waitUntil: 'domcontentloaded' });
   await page.waitForFunction(() => typeof window.viewDashboard === 'function' && !!window.__hjRestoreDone && !!window.__hjRelayBootDone);
   await page.evaluate(() => Promise.all([window.__hjRestoreDone, window.__hjRelayBootDone, window.__hjOfficeOpsBootDone]));

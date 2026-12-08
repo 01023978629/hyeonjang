@@ -22,7 +22,7 @@ async function test(name, fn) { try { await fn(); console.log('  ✓ ' + name); 
   await mobile.goto('http://127.0.0.1:8299/index.html', { waitUntil: 'domcontentloaded' });
   await mobile.waitForTimeout(1500);
   await mobile.evaluate(() => {
-    localStorage.setItem('hj_onboard_done', '1');
+    localStorage.setItem('hj_onboard_done', '1'); localStorage.setItem('hj_dash_full', '1');
     try { loadDemo(); } catch (e) {}
     document.body.classList.add('mobile-mode');
   });
@@ -72,7 +72,7 @@ async function test(name, fn) { try { await fn(); console.log('  ✓ ' + name); 
   // 설정 복원(폭 820 이하면 모바일 모드로 켠다)이 끝나면 푸터 #buildTag 가 채워진다 — 그 뒤에 꺼야 부팅이 다시 켜지 않는다
   await narrow.waitForFunction(() => /^build /.test((document.getElementById('buildTag') || {}).textContent || ''));
   await narrow.evaluate(() => {
-    localStorage.setItem('hj_onboard_done', '1');
+    localStorage.setItem('hj_onboard_done', '1'); localStorage.setItem('hj_dash_full', '1');
     try { loadDemo(); } catch (e) {}
     __mobileMode = false; applyMobileMode();
   });
@@ -116,7 +116,7 @@ async function test(name, fn) { try { await fn(); console.log('  ✓ ' + name); 
 
   await test('PC: 표가 다 보이면 안내를 띄우지 않는다', async () => {
     const r = await pc.evaluate(async () => {
-      localStorage.setItem('hj_onboard_done', '1');
+      localStorage.setItem('hj_onboard_done', '1'); localStorage.setItem('hj_dash_full', '1');
       try { loadDemo(); } catch (e) {}
       state.tab = 'dashboard'; state.activeProject = null; render();
       await new Promise(x => setTimeout(x, 350));

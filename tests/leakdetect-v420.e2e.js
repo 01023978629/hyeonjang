@@ -6,6 +6,7 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
 const { execFileSync } = require('node:child_process');
+const { waitForTouchLayout } = require('./test-stability-fixture');
 let chromium;
 try { ({ chromium } = require('/opt/node22/lib/node_modules/playwright')); } catch (_) { ({ chromium } = require('playwright')); }
 const APP = process.env.HJ_TEST_APP || 'http://127.0.0.1:8299/index.html', ORIGIN = new URL(APP).origin;
@@ -97,6 +98,8 @@ const baseline = process.env.HJ_V420_BASELINE && execFileSync('git', ['show', pr
   });
   await test('real save retains zero measurements and asks before changing dispatch stage', async () => {
     await seed(); await detect(); await fillDetect();
+    // v641 방금 누른 단추는 :hover 들뜸(transform .08s) 중이라 높이가 43.99997px 로 잡힐 수 있다(CI 병렬 실패) — 전환이 끝난 뒤 잰다(크기값·44px 기준은 보정하지 않는다)
+    await waitForTouchLayout(page, '#hjLeakMethods button, #hjLeakDetectSave');
     const sizes = await page.locator('#hjLeakMethods button, #hjLeakDetectSave').evaluateAll(nodes => nodes.map(node => ({ text: node.textContent, h: node.getBoundingClientRect().height })));
     assert.equal(sizes.length, 11); assert(sizes.every(item => item.h >= 44), JSON.stringify(sizes));
     assert(await page.locator('#modalRoot .modal').evaluate(node => node.scrollWidth <= node.clientWidth + 1)); await shot('01-leak-detect');
