@@ -372,9 +372,14 @@ const eq = (a, b) => JSON.stringify(a) === JSON.stringify(b);
       hjSnapshot = async function (l, f, a) { const ok = await orig(l, f, a); state.files = state.files.map(x => ({ ...x })); return ok; };
     });
     // 직전 단계의 "공정" 알림이 아니라 이번 쓰기의 알림과 정확한 결과를 기다린다.
-    await page.evaluate(() => { document.getElementById('toast').textContent = ''; });
+    // v641 알림은 화면 글이 아니라 부른 기록으로 본다 — 뒤 알림이 같은 프레임에 덮어도 놓치지 않게. 안전판(IDB 12칸 읽고 쓰기)이 느린
+    // CI(변이 점검의 단독 기준 실행)에서 8초를 넘긴 적이 있어 15초까지 기다린다. 아래 결과 확인(8초)은 그대로 — warranty-stale-photo 변이는 거기서 잡힌다.
+    await page.evaluate(() => {
+      document.getElementById('toast').textContent = ''; window.__wrToasts = [];
+      if (!window.__wrToastOrig) { window.__wrToastOrig = window.toast; window.toast = function (m) { window.__wrToasts.push(String(m)); return window.__wrToastOrig.apply(this, arguments); }; }
+    });
     await clickMake(); await waitDoc();
-    await page.waitForFunction(() => (document.getElementById('toast') || {}).textContent.includes('공정'), null, { timeout: 8000 });
+    await page.waitForFunction(() => window.__wrToasts.some(m => m.includes('공정')), null, { timeout: 15000 });
     await page.waitForFunction(() => {
       const before = state.files.find(f => f.id === 'e1');
       const after = state.files.find(f => f.id === 'e3');
