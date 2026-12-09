@@ -455,7 +455,11 @@ const approvedWatchdogV6Sha256 = '05de8511bef40dc6fd849cdf35292d17a35c1d16aad0ab
 // 예전 사본을 지움 · 원본 없는 📌 파일 일정 사본은 그대로) · 겹쳐 돌지 않기(실행 중 표시, 중계 저장의 스크립트 잠금은 잡지 않음) · 매시간 트리거 하나만 · 실행 기록과 3번 잇단 실패 점검 알림 ·
 // watchStatus/watchPreview(쓰기 없음). 현장데이터는 그대로 읽기만. 이 정확한 본문(SHA-256, 줄끝 LF)만 더 허용한다.
 const approvedWatchdogV61Sha256 = 'fdebd6b5480d1b98b92a1bf08e1e71a06de07d0b1d4eec2b99e6e62b298adcaf';
-const approvedWatchdogShas = [approvedWatchdogV6Sha256, approvedWatchdogV61Sha256];
+// 2026-12-10 대표 요청("파수꾼 세 가지 안전 보강") — watch-v6.2: 남은 testWatchNow 트리거 청소 · force 만으로는 오늘 알림을 다시 만들지 않음
+// (다시 보내려면 testWatchResendNow = forceResend) · 만든 '[일정 알림]' 일정에 hjAlertDay 태그를 붙이고 그 태그(또는 옛 판 본문 표시)가 있는
+// 일정만 지움 — 사장님이 직접 만든 같은 이름 일정은 그대로. 이 정확한 본문(SHA-256, 줄끝 LF)만 더 허용한다.
+const approvedWatchdogV62Sha256 = 'b21785e1e2e4334a280781124805ac0843f36c5b6c21a7cb9277fb65d15495c4';
+const approvedWatchdogShas = [approvedWatchdogV6Sha256, approvedWatchdogV61Sha256, approvedWatchdogV62Sha256];
 // 2026-11-19 사용자 요청·승인(작업 목록 항목 32 '관리사무소 접수를 현장 전체 자료 서버에서 떼어 내기'):
 // OfficeIntake.gs 에 스크립트 속성 스위치(OFFICE_INTAKE_MODE=external)와 별도 접수 프로젝트(apps-script-office-intake/)용
 // 저장 나눔(oiRole_·oiSplit*)을 더하고, README_APPS_SCRIPT.md 에 그 계약(속성 두 개·office-intake-moved)을 적었다.
@@ -506,7 +510,7 @@ function assertProtectedSnapshot(entries, label) {
         label + ': relay must equal Task 1 plus only the exact single post-auth shared-todo dispatch');
     } else if (original.path === 'apps-script/Watchdog.gs') {
       assert.equal(current.text === original.text || approvedWatchdogShas.includes(sha256Text(current.text)), true,
-        label + ': Watchdog must equal the fixed baseline or the exact approved watch-v6 · watch-v6.1');
+        label + ': Watchdog must equal the fixed baseline or the exact approved watch-v6 · watch-v6.1 · watch-v6.2');
     } else if (original.path === 'apps-script/appsscript.json') {
       assert.equal(current.text === original.text || current.text === approvedMediaManifestText, true,
         label + ': manifest must equal fixed baseline plus the exact external_request scope');

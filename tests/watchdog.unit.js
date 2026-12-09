@@ -394,6 +394,7 @@ function fakeCal() {
       setTag: (k, v) => { e.tags[k] = v; return api; },
       deleteEvent: () => { e.deleted = true; },
       getLocation: () => e.loc,
+      getDescription: () => e.desc,
       getEventType: () => e.type || 'DEFAULT',
       getMyStatus: () => e.status || 'OWNER',
       addPopupReminder: m => { (e.reminders = e.reminders || []).push(m); return api; }
@@ -551,9 +552,10 @@ test('v5 설치 — 예전 매일 트리거를 지우고 매시간 트리거 하
   const b = {};
   vm.createContext(b); vm.runInContext(src, b);
   const made = [], removed = [];
-  const old = { getHandlerFunction: () => 'dailyWatch' }, other = { getHandlerFunction: () => 'doSomethingElse' };
+  const old = { getHandlerFunction: () => 'dailyWatch' }, other = { getHandlerFunction: () => 'doSomethingElse' },
+        stale = { getHandlerFunction: () => 'testWatchNow' };   // watch-v6.2 — 옛 설치 확인용으로 남은 트리거
   b.ScriptApp = {
-    getProjectTriggers: () => [old, other],
+    getProjectTriggers: () => [old, stale, other],
     deleteTrigger: t => removed.push(t),
     newTrigger: fn => ({ timeBased: () => ({ everyHours: n => ({ create: () => made.push(fn + '@' + n + 'h') }), atHour: () => { throw new Error('매일 트리거는 쓰지 않는다'); } }) })
   };
@@ -561,8 +563,10 @@ test('v5 설치 — 예전 매일 트리거를 지우고 매시간 트리거 하
   b.Logger = { log() {} };
   const msg = b.installDailyWatch();
   eq(made.join(','), 'dailyWatch@1h', '매시간 트리거 하나');
-  eq(removed.length, 1, '예전 dailyWatch 트리거만 지운다');
-  eq(removed[0], old, '다른 트리거는 그대로');
+  eq(removed.length, 2, '예전 dailyWatch 트리거와 남은 testWatchNow 트리거를 지운다');
+  eq(removed[0], old, 'dailyWatch 먼저');
+  eq(removed[1], stale, '남은 설치 확인용 트리거도 지운다');
+  assert(removed.indexOf(other) < 0, '다른 트리거는 그대로');
   assert(/매시간/.test(msg), '안내: ' + msg);
 });
 
@@ -674,13 +678,18 @@ test('v6 시각 창(8~11시대) · 내일 일정이 없으면 안 보냄(창 안
   eq(run({ ALERT_HOUR: 'x' }, V6_DATA(), '08:30').out, 'alert-sent:3', '잘못된 ALERT_HOUR 는 9시');
 });
 
-test('v6 testWatchNow(force) — 시각과 무관하게 다시 보내되 오늘 알림은 하나 · 메일 채널 · 앱 맞추기가 [일정 알림]을 앱 일정으로 들이지 않는다', () => {
+test('v6 testWatchNow(force) — 시각과 무관하게 보내되 오늘 보낸 알림은 다시 만들지 않는다 · 메일 채널 · 앱 맞추기가 [일정 알림]을 앱 일정으로 들이지 않는다', () => {
   const { b } = alertBox({}), cal = v6Cal();
   b.watchAlertRun_(V6_DATA(), cal, at('2026-11-12', '08:40'), false);
-  eq(b.watchAlertRun_(V6_DATA(), cal, at('2026-11-12', '15:00'), true), 'alert-sent:7', 'force 는 창 밖·보낸 뒤에도');
-  const mine = cal.live().filter(e => e._e.title.indexOf('[일정 알림] 내일 11/13') === 0);
-  eq(mine.length, 1, '오늘 알림은 하나만(이전 것을 지움)');
-  eq(mine[0]._e.start.getTime(), at('2026-11-12', '15:05').getTime(), '5분 뒤');
+  // watch-v6.2 — force 만으로는 오늘 알림을 지우고 다시 만들지 않는다(잘못 돈 강제 실행·남은 트리거가 소음이 되지 않게)
+  eq(b.watchAlertRun_(V6_DATA(), cal, at('2026-11-12', '15:00'), true), 'alert-done', 'force 만으로는 오늘 알림을 다시 만들지 않는다');
+  const mine = () => cal.live().filter(e => e._e.title.indexOf('[일정 알림] 내일 11/13') === 0);
+  eq(mine().length, 1, '오늘 알림은 하나 그대로');
+  eq(mine()[0]._e.start.getTime(), at('2026-11-12', '09:00').getTime(), '아침에 만든 그 일정 그대로');
+  // 다시 보내려면 forceResend(testWatchResendNow) 를 명시한다
+  eq(b.watchAlertRun_(V6_DATA(), cal, at('2026-11-12', '15:00'), true, true), 'alert-sent:7', 'forceResend 는 창 밖·보낸 뒤에도 다시 만든다');
+  eq(mine().length, 1, '오늘 알림은 하나만(이전 것을 지움)');
+  eq(mine()[0]._e.start.getTime(), at('2026-11-12', '15:05').getTime(), '5분 뒤');
   const m = alertBox({ WATCH_CHANNEL: 'mail' }), mcal = fakeCal();
   eq(m.b.watchAlertRun_(V6_DATA(), mcal, at('2026-11-12', '09:00'), false), 'alert-sent:3', '메일');
   eq(mcal.live().length, 0, '메일 채널이면 캘린더 일정 없음');
@@ -692,6 +701,34 @@ test('v6 testWatchNow(force) — 시각과 무관하게 다시 보내되 오늘 
   const skip = new Function(fnSrc + '; return hjCalSyncSkip;')();
   assert(skip(sandbox.ALERT_TAG + ' 내일 11/13(금) 일정 3건') && skip('[파수꾼] 📅 오늘 작업 1'), '앱 맞추기는 [일정 알림]·[파수꾼]을 건너뛴다');
   assert(!skip('[목동] 철거') && !skip('@우수관 1개'), '다른 일정은 건너뛰지 않는다');
+});
+
+test('v6.2 다시 보내기 — 만든 알림에 hjAlertDay 태그를 붙이고, 지우는 것은 그 태그(또는 옛 판 본문 표시)가 있는 일정만 · 사장님이 직접 만든 [일정 알림] 은 그대로', () => {
+  const { b } = alertBox({}), cal = v6Cal();
+  b.watchAlertRun_(V6_DATA(), cal, at('2026-11-12', '08:40'), false);
+  const made = cal.live().filter(e => e._e.title === '[일정 알림] 내일 11/13(금) 일정 7건');
+  eq(made.length, 1, '알림 하나');
+  eq(made[0]._e.tags && made[0]._e.tags.hjAlertDay, '2026-11-12', '만든 알림에 hjAlertDay 태그(놓인 날)');
+  // 사장님이 직접 만든 같은 이름 일정(본문 표시 없음) — 보낸 날 판정에는 들어가지만 지우면 안 된다
+  const own = cal.createEvent('[일정 알림] 사장님이 직접 적은 메모', at('2026-11-12', '07:00'), at('2026-11-12', '07:30'), { description: '직접 적은 일정' });
+  // 강제 재발송(forceResend): 이 스크립트가 만든 것은 지우고 다시 만들고, 사장님 것은 그대로 둔다
+  eq(b.watchAlertRun_(V6_DATA(), cal, at('2026-11-12', '09:20'), true, true), 'alert-sent:7', '다시 보냄');
+  eq(cal.live().some(e => e._e === own._e), true, '사장님이 만든 [일정 알림] 일정은 지우지 않는다');
+  eq(cal.live().filter(e => e._e.title === '[일정 알림] 내일 11/13(금) 일정 7건').length, 1, '만든 알림은 하나만');
+  // 옛 판(태그 없이 본문 끝줄만 있는) 알림도 다시 보낼 때는 지운다
+  const legacyCal = fakeCal();
+  const legacy = legacyCal.createEvent('[일정 알림] 내일 11/13(금) 일정 7건', at('2026-11-12', '09:00'), at('2026-11-12', '09:30'),
+    { description: sandbox.watchAlertText_(sandbox.watchAlertItems_(V6_DATA(), [], '2026-11-13'), '2026-11-13') });
+  eq(alertBox({}).b.watchAlertRun_(V6_DATA(), legacyCal, at('2026-11-12', '10:00'), true, true), 'alert-sent:3', '옛 판 알림도 다시 보냄(캘린더 일정 없이 앱 일정 3건)');
+  eq(legacyCal.live().some(e => e._e === legacy._e), false, '옛 판 알림(본문 표시 있음)은 지운다');
+  eq(legacyCal.live().filter(e => e._e.title.indexOf('[일정 알림]') === 0).length, 1, '새 알림 하나만 남는다');
+
+  // force 만으로는 오늘 알림을 지우지 않는다(잘못 돈 강제 실행·남은 testWatchNow 트리거가 오늘 알림을 계속 갈아치우지 않게)
+  const keepCal = fakeCal();
+  eq(alertBox({}).b.watchAlertRun_(V6_DATA(), keepCal, at('2026-11-12', '08:40'), false), 'alert-sent:3', '처음 보냄');
+  const first = keepCal.live().find(e => e._e.title.indexOf('[일정 알림]') === 0)._e;
+  eq(alertBox({}).b.watchAlertRun_(V6_DATA(), keepCal, at('2026-11-12', '13:00'), true), 'alert-done', 'force 만으로는 다시 안 만든다');
+  eq(keepCal.live().some(e => e._e === first), true, '아침에 만든 알림 그대로');
 });
 
 test('v6 dailyWatch — 맞추기와 알림을 함께, WATCH_CALSYNC=0 이면 맞추기만 멈추고 알림은 보낸다, 이름은 일정 알림', () => {
@@ -714,7 +751,7 @@ test('v6 dailyWatch — 맞추기와 알림을 함께, WATCH_CALSYNC=0 이면 �
   assert(/ · alert-off$/.test(d.out) && d.cal.live().every(e => e._e.title.indexOf('[일정 알림]') !== 0), 'ALERT_OFF: ' + d.out);
   const i = alertBox({}); i.b.ScriptApp = { getProjectTriggers: () => [], newTrigger: () => ({ timeBased: () => ({ everyHours: () => ({ create() {} }) }) }) };
   assert(/매일 9시 내일 일정 알림/.test(i.b.installDailyWatch()), '설치 안내에 일정 알림');
-  eq(sandbox.WATCH_VERSION, 'watch-v6.1', '버전');
+  eq(sandbox.WATCH_VERSION, 'watch-v6.2', '버전');
 });
 
 // ── watch-v6.1 (2026-11-21) — 가져온 일정은 원본이 캘린더에 있을 때만 사본을 두지 않기 · 미리 보기 · 겹쳐 돌지 않기 · 실패 점검 알림 · 트리거 정리 ──
@@ -804,7 +841,7 @@ test('v6.1 겹쳐 돌지 않기 — 실행 중 표시가 10분 안이면 건너�
   const stale = mk(Date.now() - 11 * 60000);
   assert(/^sync \+\d+/.test(stale.b.dailyWatch(false)), '11분 전 표시는 멈춘 실행 — 돈다');
   assert(!('WATCH_RUN' in stale.store), '끝나면 표시를 지운다');
-  assert(JSON.parse(stale.store.WATCH_LAST).ver === 'watch-v6.1', '최근 실행 기록');
+  assert(JSON.parse(stale.store.WATCH_LAST).ver === 'watch-v6.2', '최근 실행 기록');
 });
 
 test('v6.1 실패 점검 — 3번 잇달아 실패하면 하루 한 번 [파수꾼] ⚠️ 알림 · 성공하면 0 · WATCH_FAIL_ALARM=0 이면 끔', () => {
@@ -828,15 +865,23 @@ test('v6.1 실패 점검 — 3번 잇달아 실패하면 하루 한 번 [파수�
   eq(off.store.WATCH_FAILS, '6', '셈은 이어 간다'); eq(cal2.live().length, 0, '알림은 끔');
 });
 
-test('v6.1 트리거 정리 — dailyWatch 트리거가 셋이면 하나만 남기고 다른 함수 트리거는 그대로 · watchStatus', () => {
-  const { b } = fullBox({ WATCH_LAST: '{"at":"2026-11-21 09:00","ver":"watch-v6.1","out":"sync +0"}' });
+test('v6.1 트리거 정리 — dailyWatch 트리거가 셋이면 하나만 남기고 다른 함수 트리거는 그대로 · 남은 testWatchNow 트리거는 지운다 · watchStatus', () => {
+  const { b } = fullBox({ WATCH_LAST: '{"at":"2026-11-21 09:00","ver":"watch-v6.2","out":"sync +0"}' });
   const trig = name => ({ getHandlerFunction: () => name, name });
   const all = [trig('dailyWatch'), trig('dailyWatch'), trig('otherJob'), trig('dailyWatch')], gone = [];
   b.ScriptApp = { getProjectTriggers: () => all.filter(t => gone.indexOf(t) < 0), deleteTrigger: t => gone.push(t) };
   eq(b.watchTriggerTidy_(), 2, '겹친 두 개를 지움');
   assert(gone.every(t => t.name === 'dailyWatch') && all.filter(t => gone.indexOf(t) < 0).map(t => t.name).join(',') === 'dailyWatch,otherJob', '하나 남김 · 다른 트리거 그대로');
+  // watch-v6.2 — 설치 확인용으로 남은 testWatchNow 트리거는 매시간 강제 실행이 되므로 하나도 남기지 않는다
+  const all2 = [trig('testWatchNow'), trig('dailyWatch'), trig('testWatchNow'), trig('otherJob')], gone2 = [];
+  b.ScriptApp = { getProjectTriggers: () => all2.filter(t => gone2.indexOf(t) < 0), deleteTrigger: t => gone2.push(t) };
+  eq(b.watchTriggerTidy_(), 2, '남은 testWatchNow 트리거 둘을 지움');
+  assert(all2.filter(t => gone2.indexOf(t) < 0).map(t => t.name).join(',') === 'dailyWatch,otherJob', '매시간 트리거·다른 트리거는 그대로');
   const st = b.watchStatus();
-  assert(/판: watch-v6\.1/.test(st) && /매시간 트리거: 1개/.test(st) && /최근 실행: .*sync \+0/.test(st), st);
+  assert(/판: watch-v6\.2/.test(st) && /매시간 트리거: 1개/.test(st) && /최근 실행: .*sync \+0/.test(st), st);
+  // 남아 있으면 상태 줄에 보인다
+  b.ScriptApp = { getProjectTriggers: () => [trig('dailyWatch'), trig('testWatchNow')], deleteTrigger: () => {} };
+  assert(/설치 확인용\(testWatchNow\) 트리거 1개/.test(b.watchStatus()), '남은 설치 확인 트리거를 알린다');
 });
 
 const passed = results.filter(r => r.ok).length;

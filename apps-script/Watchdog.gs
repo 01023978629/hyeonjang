@@ -31,6 +31,12 @@
  *     그 사이 내일 일정이 없으면 보내지 않는다 — 10시에 내일 일정이 생기면 그때 보낸다.
  *   · 예전 '[파수꾼]' 요약(WATCH_SUMMARY=1)은 그대로 선택 사항. 앱 캘린더 맞추기·v588 바로 읽기는 '[일정 알림]' 일정을 앱 일정으로 들이지 않는다.
  *
+ * watch-v6.2 (2026-12-10 대표 요청 "파수꾼 세 가지 안전 보강"):
+ *   · 남아 있던 설치 확인용 testWatchNow 트리거를 watchTriggerTidy_ 가 지운다(그 트리거가 한 시간마다 강제 실행의 원인이었다).
+ *   · force 만으로는 오늘 이미 보낸 '[일정 알림]'을 다시 만들지 않는다 — 다시 만들려면 testWatchResendNow(forceResend).
+ *   · 만든 알림 일정에는 hjAlertDay 태그를 붙이고, 다시 보낼 때 지우는 것은 그 태그가 있는 일정(또는 옛 판 본문 표시)만이다
+ *     — 사장님이 직접 만든 '[일정 알림] …' 일정은 같은 제목이어도 지우지 않는다.
+ *
  * watch-v5 (2026-11-04 현장 요청 "파수꾼을 보내지 말고 실제 일정만 구글 캘린더에 보내게"):
  *   · 매일 아침 꽂던 '[파수꾼] 📅 오늘 작업 …' 요약 일정은 더 만들지 않는다.
  *     (예전 요약이 다시 필요하면 스크립트 속성 WATCH_SUMMARY=1 — 하루 한 번 WATCH_HOUR 시에만)
@@ -62,7 +68,8 @@
  * 설치(딱 한 번):
  *   1) 편집기에서 함수 선택 → installDailyWatch → 실행 → 권한 승인
  *   2) 끝. 이후 매시간 앱 일정과 캘린더를 맞추고, 8~11시대에 내일 일정 알림을 하루 한 번 보낸다.
- *   지금 바로 맞추고 알림도 다시 보내 보려면 testWatchNow 를 실행한다(내일 일정이 없으면 알림은 만들지 않는다).
+ *   지금 바로 맞추고, 오늘 알림이 아직 없으면 알림도 만들려면 testWatchNow 를 실행한다(내일 일정이 없으면 알림은 만들지 않는다).
+ *   오늘 알림을 지우고 새로 만들려면 testWatchResendNow 를 실행한다.
  *
  * 설정(선택 · 프로젝트 설정 ▸ 스크립트 속성):
  *   WATCH_OFF     '1' 이면 멈춤(트리거는 그대로)
@@ -77,13 +84,18 @@
  *   WATCH_SECTIONS 'work'(기본: 작업 일정 + 밀린 AS) | 'all'(+ 보증 만료·방치 현장)
  * ============================================================ */
 
-var WATCH_VERSION = 'watch-v6.1';
+// watch-v6.2 (2026-12-10 대표 요청 "파수꾼 세 가지 안전 보강"): 남은 testWatchNow 트리거 청소 · force 만으로는 오늘 알림을 다시 만들지 않음
+// (다시 보내려면 testWatchResendNow) · 만든 '[일정 알림]' 일정에 hjAlertDay 태그를 붙여 그 태그가 있는 것만 지움(사장님이 직접 만든 같은 이름 일정은 건드리지 않음).
+var WATCH_VERSION = 'watch-v6.2';
 var WATCH_FN = 'dailyWatch';
+var WATCH_TEST_FN = 'testWatchNow';   // 설치 확인용 함수 — 이 함수로 만든 트리거가 남아 있으면 매시간 강제 실행이 된다(정리 대상)
 var WATCH_SHEET_NAME = '파수꾼 현황판';
 var WATCH_TAG = '[파수꾼]';        // 예전 요약 일정 제목 접두 — 중복 정리에 사용
 // watch-v6 매일 9시 내일 일정 알림 — 제목 접두(앱 맞추기 hjCalSyncSkip 이 이 접두를 건너뛴다 — 바꾸면 앱도 같이)
 var ALERT_TAG = '[일정 알림]';
 var ALERT_SHEET_NAME = '일정 알림 현황판';
+var ALERT_DAY_TAG = 'hjAlertDay';   // watch-v6.2 이 스크립트가 만든 알림 일정 표시(값 = 그 일정이 놓인 날). 이 태그가 있는 일정만 지운다
+var ALERT_AUTO_NOTE = '— 만물인테리어 일정 알림(자동)';   // 본문 끝줄 머리 — 태그 없는 옛 판 알림을 알아보는 표시이자 알림 본문
 var ALERT = { hour: 9, leadHours: 1, windowHours: 3, maxLines: 30, minutes: 30, lateStartMin: 5 };
 // watch-v5 캘린더 일정 맞추기 — 이 스크립트가 만든 일정에 붙이는 태그(사장님 일정과 구분)
 var WATCH_KEY_TAG = 'hjKey';       // 앱 일정 id(여러 날 공정의 이어지는 날은 id-dN)
@@ -126,21 +138,32 @@ function installDailyWatch() {
 }
 
 function removeDailyWatch() {
-  var all = ScriptApp.getProjectTriggers(), n = 0;
+  var all = ScriptApp.getProjectTriggers(), n = 0, t = 0;
   for (var i = 0; i < all.length; i++) {
-    if (all[i].getHandlerFunction() === WATCH_FN) { ScriptApp.deleteTrigger(all[i]); n++; }
+    var fn = '';
+    try { fn = all[i].getHandlerFunction(); } catch (_) { continue; }
+    if (fn === WATCH_FN) { ScriptApp.deleteTrigger(all[i]); n++; }
+    // watch-v6.2 예전에 만들어진 설치 확인용 testWatchNow 트리거가 남아 있으면 같이 지운다
+    else if (fn === WATCH_TEST_FN) { try { ScriptApp.deleteTrigger(all[i]); t++; } catch (_) {} }
   }
-  Logger.log('기존 일정 알림(dailyWatch) 트리거 ' + n + '개 제거');
+  Logger.log('기존 일정 알림(dailyWatch) 트리거 ' + n + '개 제거' + (t ? ' · 설치 확인용 트리거 ' + t + '개도 제거' : ''));
   return n;
 }
 
-// 지금 즉시 한 번 돌려 캘린더를 맞춘다(설치 확인용). 내일 일정 알림도 시각과 무관하게 다시 만든다(내일 일정이 없으면 안 만든다).
+// 지금 즉시 한 번 돌려 캘린더를 맞춘다(설치 확인용). 내일 일정 알림은 시각과 무관하게 보내되, 오늘 이미 보냈으면 그대로 둔다.
 // 요약을 켰으면(WATCH_SUMMARY=1) 요약도 시각과 무관하게 보낸다.
+// 이 함수로 트리거를 만들지 마라 — 남아 있으면 watchTriggerTidy_ 가 다음 실행에서 지운다.
 function testWatchNow() { return dailyWatch(true); }
+// 오늘 알림까지 새로 만들고 싶을 때만 쓴다(예전 testWatchNow 동작 — 오늘 것은 지우고 다시 만든다).
+function testWatchResendNow() { return dailyWatch(true, true); }
 
 /* ---------- 매시간 실행되는 본체 ---------- */
 
-function dailyWatch(force) {
+// force        = 시각 창을 무시하고 지금 맞춘다(설치 확인용 testWatchNow)
+// forceResend  = 오늘 이미 보낸 '[일정 알림]'을 지우고 다시 만든다 — 이것만 force 를 넘어선다(testWatchResendNow).
+// 2026-12-10: 예전에는 force 하나로 보낸 기록까지 지웠다. 남은 testWatchNow 트리거가 매시간 돌면 오늘 알림을 계속
+// 지우고 다시 만들어 그 자체가 소음이 됐다 — 이제 오늘 알림은 forceResend 를 명시했을 때만 다시 만든다.
+function dailyWatch(force, forceResend) {
   if (!force && cfgW_('WATCH_OFF', '') === '1') { Logger.log('WATCH_OFF=1 — 건너뜀'); return 'off'; }
   var props = PropertiesService.getScriptProperties(), nowMs = Date.now();
   var running = parseInt(cfgW_('WATCH_RUN', '0'), 10) || 0;
@@ -152,7 +175,7 @@ function dailyWatch(force) {
   var res = '';
   try {
     watchTriggerTidy_();
-    res = dailyWatchRun_(force);
+    res = dailyWatchRun_(force, forceResend);
   } catch (err) {
     res = 'error:' + String(err && err.message || err).slice(0, 120);
     Logger.log('⚠️ 일정 알림 실행 오류: ' + res);
@@ -164,18 +187,22 @@ function dailyWatch(force) {
 }
 
 // watch-v6.1 매시간 트리거가 둘 이상이면 하나만 남긴다(설치를 두 번 했거나 옛 판이 남긴 트리거)
+// watch-v6.2 설치 확인용으로 만든 testWatchNow 트리거도 함께 지운다 — 그것이 남아 있으면 한 시간마다 강제 실행이 되어
+// '[일정 알림]'을 다시 만들려 든다(이 스크립트는 스스로 testWatchNow 트리거를 만들지 않는다).
 function watchTriggerTidy_() {
-  var all = [], keep = 0, removed = 0;
+  var all = [], keep = 0, removed = 0, testRemoved = 0;
   try { all = ScriptApp.getProjectTriggers(); } catch (_) { return 0; }
   for (var i = 0; i < all.length; i++) {
     var fn = '';
     try { fn = all[i].getHandlerFunction(); } catch (_) { continue; }
+    if (fn === WATCH_TEST_FN) { try { ScriptApp.deleteTrigger(all[i]); testRemoved++; } catch (_) {} continue; }
     if (fn !== WATCH_FN) continue;
     if (keep++ === 0) continue;
     try { ScriptApp.deleteTrigger(all[i]); removed++; } catch (_) {}
   }
+  if (testRemoved) Logger.log('남아 있던 설치 확인용(testWatchNow) 트리거 ' + testRemoved + '개를 지웠습니다');
   if (removed) Logger.log('겹친 일정 알림 트리거 ' + removed + '개를 지웠습니다');
-  return removed;
+  return removed + testRemoved;
 }
 
 // watch-v6.1 실행 결과 기록 — 잇달아 실패하면 하루 한 번 점검 알림(조용히 멈춘 것을 모르는 일을 막는다)
@@ -208,10 +235,11 @@ function watchRecord_(res, now) {
 
 // 편집기에서 실행 — 지금 상태 한눈에(쓰기 없음)
 function watchStatus() {
-  var props = PropertiesService.getScriptProperties(), n = 0;
-  try { var all = ScriptApp.getProjectTriggers(); for (var i = 0; i < all.length; i++) if (all[i].getHandlerFunction() === WATCH_FN) n++; } catch (_) {}
+  var props = PropertiesService.getScriptProperties(), n = 0, tn = 0;
+  try { var all = ScriptApp.getProjectTriggers(); for (var i = 0; i < all.length; i++) { var fn = all[i].getHandlerFunction(); if (fn === WATCH_FN) n++; else if (fn === WATCH_TEST_FN) tn++; } } catch (_) {}
   var lines = ['판: ' + WATCH_VERSION,
-               '매시간 트리거: ' + n + '개' + (n === 0 ? ' — installDailyWatch 를 실행해 주세요' : (n > 1 ? ' — 다음 실행에서 하나만 남깁니다' : '')),
+               '매시간 트리거: ' + n + '개' + (n === 0 ? ' — installDailyWatch 를 실행해 주세요' : (n > 1 ? ' — 다음 실행에서 하나만 남깁니다' : '')) +
+                 (tn ? ' · 설치 확인용(testWatchNow) 트리거 ' + tn + '개가 남아 있음 — 다음 실행에서 지웁니다' : ''),
                '최근 실행: ' + (props.getProperty('WATCH_LAST') || '기록 없음'),
                '잇단 실패: ' + (props.getProperty('WATCH_FAILS') || '0') + '번',
                '오늘 일정 알림 보냄: ' + (props.getProperty('ALERT_SENT') === watchYmd_(new Date()) ? '예' : '아니오'),
@@ -236,7 +264,7 @@ function watchPreview() {
   return L.join('\n');
 }
 
-function dailyWatchRun_(force) {
+function dailyWatchRun_(force, forceResend) {
   var data;
   try { data = watchLoadData_(); }
   catch (err) {
@@ -266,7 +294,7 @@ function dailyWatchRun_(force) {
     }
   }
   // 맞추기가 실패해도 알림은 따로 — 알림이 맞추기 실패에 묻히지 않게
-  try { out.push(watchAlertRun_(data, CalendarApp.getDefaultCalendar(), new Date(), force)); }
+  try { out.push(watchAlertRun_(data, CalendarApp.getDefaultCalendar(), new Date(), force, forceResend)); }
   catch (e2) { Logger.log('⚠️ 일정 알림 실패: ' + e2); out.push('alert-failed'); }
   if (watchSummaryOn_()) out.push(watchSummaryRun_(data, force));
   Logger.log('일정 알림 ' + WATCH_VERSION + ' — ' + out.join(' · '));
@@ -281,7 +309,7 @@ function watchAlertHour_() {
   return (isNaN(hour) || hour < 0 || hour > 23) ? ALERT.hour : hour;
 }
 // 8~11시대(알림 시각 한 시간 전 ~ 세 시간 뒤)에 하루 한 번. 내일 일정이 없으면 보내지 않고, 창 안에서 다시 볼 때 생겼으면 그때 보낸다.
-function watchAlertRun_(data, cal, now, force) {
+function watchAlertRun_(data, cal, now, force, forceResend) {
   if (!force && !watchAlertOn_()) return 'alert-off';
   if (!cal) throw new Error('기본 캘린더를 찾지 못했습니다');
   var hour = watchAlertHour_(), h = now.getHours();
@@ -289,13 +317,16 @@ function watchAlertRun_(data, cal, now, force) {
   var today0 = new Date(now.getTime()); today0.setHours(0, 0, 0, 0);
   var todayYmd = watchYmd_(today0), tmr = watchYmdAdd_(todayYmd, 1);
   var sent = watchAlertSentToday_(cal, today0);
-  if (!force && (sent.length || cfgW_('ALERT_SENT', '') === todayYmd)) return 'alert-done';
+  // 오늘 보냈는지는 force 로도 넘지 않는다 — 잘못 돈 강제 실행이 오늘 알림을 지우고 다시 만들지 않게(forceResend 만 예외).
+  if (!forceResend && (sent.length || cfgW_('ALERT_SENT', '') === todayYmd)) return 'alert-done';
   var events = [];
   try { events = cal.getEvents(watchDate_(tmr), watchDate_(watchYmdAdd_(tmr, 1))); }
   catch (e) { Logger.log('내일 캘린더 일정을 읽지 못했습니다 — 앱 일정만 봅니다: ' + e); }
   var items = watchAlertItems_(data, events, tmr);
   if (!items.length) { Logger.log('내일(' + tmr + ') 일정 없음 — 일정 알림을 보내지 않습니다'); return 'alert-none'; }
-  for (var i = 0; i < sent.length; i++) watchDel_(sent[i]);   // testWatchNow 로 다시 보낼 때 — 오늘 알림은 하나만
+  // 다시 보낼 때(testWatchResendNow) 오늘 알림은 하나만 — 단, 이 스크립트가 만든 일정만 지운다.
+  // 사장님이 직접 만든 '[일정 알림] …' 일정은 같은 제목이어도 건드리지 않는다(hjAlertDay 태그 또는 옛 판 본문 표시로만 알아본다).
+  for (var i = 0; i < sent.length; i++) if (watchAlertMine_(sent[i])) watchDel_(sent[i]);
   var start = new Date(today0.getTime()); start.setHours(hour, 0, 0, 0);
   if (start.getTime() < now.getTime() + 60000) start = new Date(now.getTime() + ALERT.lateStartMin * 60000);
   var subject = watchAlertSubject_(items, tmr), text = watchAlertText_(items, tmr);
@@ -304,6 +335,17 @@ function watchAlertRun_(data, cal, now, force) {
     try { PropertiesService.getScriptProperties().setProperty('ALERT_SENT', todayYmd); } catch (_) {}
   }
   return done.length ? 'alert-sent:' + items.length : 'alert-failed';
+}
+// 이 스크립트가 만든 '[일정 알림]' 일정인가 — watch-v6.2 부터 만든 일정에 붙이는 hjAlertDay 태그,
+// 그 전 판이 만든 일정은 본문 끝줄(ALERT_AUTO_NOTE)로 알아본다. 둘 다 아니면 사장님이 직접 만든 일정으로 본다(지우지 않는다).
+function watchAlertMine_(ev) {
+  try {
+    if (ev.getTag(ALERT_DAY_TAG)) return true;
+    if (String(ev.getTitle() || '').indexOf(ALERT_TAG) !== 0) return false;
+    var d = '';
+    try { d = String(ev.getDescription() || ''); } catch (_) { return false; }
+    return d.indexOf(ALERT_AUTO_NOTE) >= 0;
+  } catch (_) { return false; }
 }
 // 오늘 이미 꽂아 둔 '[일정 알림]' 일정
 function watchAlertSentToday_(cal, today0) {
@@ -387,7 +429,7 @@ function watchAlertText_(items, tmr) {
     L.push('· ' + (it.src === 'app' ? watchWorkLine_(it, false) : (it.time || '종일') + ' ' + it.title + (it.loc ? ' / 📍 ' + it.loc : '')));
   }
   if (items.length > ALERT.maxLines) L.push('· …외 ' + (items.length - ALERT.maxLines) + '건');
-  L.push('', '— 만물인테리어 일정 알림(자동). 현장 앱 일정표와 구글 캘린더에서 모았어요. 내일 일정이 없는 날은 오지 않습니다.');
+  L.push('', ALERT_AUTO_NOTE + '. 현장 앱 일정표와 구글 캘린더에서 모았어요. 내일 일정이 없는 날은 오지 않습니다.');
   return L.join('\n');
 }
 function watchAlertDeliver_(cal, subject, text, start, items, tmr) {
@@ -396,6 +438,8 @@ function watchAlertDeliver_(cal, subject, text, start, items, tmr) {
   if (ch === 'calendar' || ch === 'both' || (ch !== 'sheet' && ch !== 'mail')) {
     try {
       var ev = cal.createEvent(ALERT_TAG + ' ' + subject, start, new Date(start.getTime() + ALERT.minutes * 60000), { description: text });
+      // 이 스크립트가 만든 일정 표시 — 다시 보낼 때 지울 대상은 이 태그가 있는 것만이다(사장님이 만든 같은 이름 일정은 그대로).
+      try { ev.setTag(ALERT_DAY_TAG, watchYmd_(start)); } catch (_) {}
       try { ev.addPopupReminder(0); } catch (_) {}
       done.push('calendar');
     } catch (e) { Logger.log('일정 알림 캘린더 실패: ' + e); }
