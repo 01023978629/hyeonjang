@@ -61,7 +61,7 @@ const MUT = {
   'no-tail': ['else if(last&&!miss.some(d=>d<=lastTo)){tgt=last;', 'else if(false){tgt=last;'],
   'series-moves': ['const moved=apps.filter(a=>!a.used&&!a.recur&&', 'const moved=apps.filter(a=>!a.used&&'],
   'uid-over-exact': ['x._uids.has(a.uid)&&(x.key===a.key||!exactApp(x,a)));', 'x._uids.has(a.uid));'],
-  'invite-checked': ['const quiet=!!(base.invite||base.series||(extra&&(extra.done||extra.going)));', 'const quiet=!!(base.series||(extra&&(extra.done||extra.going)));'],
+  'invite-checked': ['const quiet=!!(base.invite||base.series||(extra&&(extra.done||extra.going||extra.asv)));', 'const quiet=!!(base.series||(extra&&(extra.done||extra.going||extra.asv)));'],
   'declined-kept': ['if(x&&x.declined){skipped++;declined++;return;}', ''],
   'no-recur-flag': ['        if(r.series)rec.icsRecur=true;\n', ''],
   'ics-recur-ignored': ['if(s.icsUid) return s.icsUid===key&&(!s.icsRecur||s.date===e.date);', 'if(s.icsUid) return s.icsUid===key;'],

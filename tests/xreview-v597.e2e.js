@@ -23,7 +23,7 @@ const ROOT = path.resolve(__dirname, '..');
 const SRC = fs.readFileSync(path.join(ROOT, 'index.html'), 'utf8');
 const MUT = {
   'dayclose-old': ['done:sp.days>1?hjSchContEnded(s):hjSchReported(s),endsToday', 'done:hjSchReported(s),endsToday'],
-  'going-off': ['rows.push(newRow(g,base,going?hjCalSyncGoingRef(going.s):undefined));', 'rows.push(newRow(g,base));'],
+  'going-off': ['rows.push(newRow(g,base,going?hjCalSyncGoingRef(going.s):asv?hjCalSyncAsRef(asv.s):undefined));', 'rows.push(newRow(g,base,asv?hjCalSyncAsRef(asv.s):undefined));'],
   'uid-done': ['rows.push(newRow(g,base,hjCalSyncGoing(a.s)?hjCalSyncGoingRef(a.s):{done:', 'rows.push(newRow(g,base,0?hjCalSyncGoingRef(a.s):{done:']
 };
 let html = process.env.HJ_XR597_BASELINE ? execFileSync('git', ['show', process.env.HJ_XR597_BASELINE + ':index.html'], { cwd: ROOT, encoding: 'utf8', maxBuffer: 20 * 1024 * 1024 }) : null;
