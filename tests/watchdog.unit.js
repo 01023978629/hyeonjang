@@ -325,6 +325,21 @@ test('v4 여러 날 공정 — 이어지는 날 N/M일째(일요일 빼고), 완
   if (!isSun) assert(/도배 \(2\/3일째\) \/ 가상빌라/.test(sandbox.watchText_(r)), '본문 줄: ' + sandbox.watchText_(r));
 });
 
+test('v6.3 여러 날 공정 — 1일째 진행 중 보고는 끝이 아니다(앱 hjSchContEnded 와 같은 셈), 완료·진행률 없는 옛 보고는 끝', () => {
+  // 2026-11-04(수) 시작 3일 공정 · 11/5(목)·11/6(금)이 이어지는 날
+  const base = { date: '2026-11-04', time: '09:00', title: '타일 (3일차 시작)', project: '가상빌라', memo: '2026-11-04~2026-11-06 (3일)' };
+  const withRep = (progress, done) => Object.assign({}, base, { report: { progress, done } });
+  for (const p of ['진행', '진행중', '시작', '50%']) {
+    const sc = withRep(p, '1일째 바닥 붙임'), c = sandbox.watchContOn_(sc, '2026-11-05');
+    assert(c && c.day === 2 && c.days === 3, p + ' 보고 뒤에도 11/5 는 2/3일째: ' + JSON.stringify(c));
+    eq(sandbox.watchContDates_(sc).join(','), '2026-11-05,2026-11-06', p + ' 보고 뒤에도 이어지는 날 둘(캘린더 날마다 사본)');
+  }
+  eq(sandbox.watchContOn_(withRep('완료', '끝'), '2026-11-05'), null, '완료 보고면 끝');
+  eq(sandbox.watchContDates_(withRep('완료', '끝')).length, 0, '완료 보고면 이어지는 날 없음');
+  eq(sandbox.watchContOn_(withRep('', '다 했음'), '2026-11-05'), null, '진행률 없이 글만 있는 옛 보고는 예전처럼 끝');
+  eq(sandbox.watchContDates_(base).join(','), '2026-11-05,2026-11-06', '보고 없음 = 이어짐');
+});
+
 test("v4 기본(work)은 보증·방치를 캘린더에서 빼고(계산은 그대로 — 시트 칸), 'all' 이면 예전처럼", () => {
   const data = {
     projects: [{ name: '멈춤', received: 0 }, { name: '보증임박', received: 0, doneAt: ago(365 - 20) }],
@@ -751,7 +766,7 @@ test('v6 dailyWatch — 맞추기와 알림을 함께, WATCH_CALSYNC=0 이면 �
   assert(/ · alert-off$/.test(d.out) && d.cal.live().every(e => e._e.title.indexOf('[일정 알림]') !== 0), 'ALERT_OFF: ' + d.out);
   const i = alertBox({}); i.b.ScriptApp = { getProjectTriggers: () => [], newTrigger: () => ({ timeBased: () => ({ everyHours: () => ({ create() {} }) }) }) };
   assert(/매일 9시 내일 일정 알림/.test(i.b.installDailyWatch()), '설치 안내에 일정 알림');
-  eq(sandbox.WATCH_VERSION, 'watch-v6.2', '버전');
+  eq(sandbox.WATCH_VERSION, 'watch-v6.3', '버전');
 });
 
 // ── watch-v6.1 (2026-11-21) — 가져온 일정은 원본이 캘린더에 있을 때만 사본을 두지 않기 · 미리 보기 · 겹쳐 돌지 않기 · 실패 점검 알림 · 트리거 정리 ──
@@ -841,7 +856,7 @@ test('v6.1 겹쳐 돌지 않기 — 실행 중 표시가 10분 안이면 건너�
   const stale = mk(Date.now() - 11 * 60000);
   assert(/^sync \+\d+/.test(stale.b.dailyWatch(false)), '11분 전 표시는 멈춘 실행 — 돈다');
   assert(!('WATCH_RUN' in stale.store), '끝나면 표시를 지운다');
-  assert(JSON.parse(stale.store.WATCH_LAST).ver === 'watch-v6.2', '최근 실행 기록');
+  assert(JSON.parse(stale.store.WATCH_LAST).ver === 'watch-v6.3', '최근 실행 기록');
 });
 
 test('v6.1 실패 점검 — 3번 잇달아 실패하면 하루 한 번 [파수꾼] ⚠️ 알림 · 성공하면 0 · WATCH_FAIL_ALARM=0 이면 끔', () => {
@@ -878,7 +893,7 @@ test('v6.1 트리거 정리 — dailyWatch 트리거가 셋이면 하나만 남�
   eq(b.watchTriggerTidy_(), 2, '남은 testWatchNow 트리거 둘을 지움');
   assert(all2.filter(t => gone2.indexOf(t) < 0).map(t => t.name).join(',') === 'dailyWatch,otherJob', '매시간 트리거·다른 트리거는 그대로');
   const st = b.watchStatus();
-  assert(/판: watch-v6\.2/.test(st) && /매시간 트리거: 1개/.test(st) && /최근 실행: .*sync \+0/.test(st), st);
+  assert(/판: watch-v6\.3/.test(st) && /매시간 트리거: 1개/.test(st) && /최근 실행: .*sync \+0/.test(st), st);
   // 남아 있으면 상태 줄에 보인다
   b.ScriptApp = { getProjectTriggers: () => [trig('dailyWatch'), trig('testWatchNow')], deleteTrigger: () => {} };
   assert(/설치 확인용\(testWatchNow\) 트리거 1개/.test(b.watchStatus()), '남은 설치 확인 트리거를 알린다');

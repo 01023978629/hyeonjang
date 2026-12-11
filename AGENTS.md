@@ -54,6 +54,14 @@
 - 안 바꾼 것: `hjPhaseDelays`·🔄 맞추기(45756·45764·45833 줄, hjCalSyncGoing 따로)·서버 Watchdog `watchReported_`(같은 문제 — 바꾸려면 Apps Script 다시 올림, 대표 확인). 저장 형식·새 키 없음, 고객 발송 없음.
 - 검사 `tests/schcont-v642.unit.js` 6/6(VM, 오늘 2026-11-05 고정) · 변이 `HJ_V642_MUTATION` old-rule·cust-old·mat-old·plan-old·handoff-old·site-old 가 각각 ①~⑥에서 실패 · `HJ_V642_BASELINE=52eaadb`(v641) 은 ②에서 실패.
 
+## 2026-12-11 파수꾼 watch-v6.3 — 여러 날 공정의 1일째 '진행' 보고로 9시 알림·구글 사본이 끊기지 않게 (앱 판 변경 없음)
+
+대표 12/11 '계속 진행해 2시간동안'(다음 할 일 2번). AGENTS v594 '반박된 것 ①'(서버 Watchdog 은 아직 '보고 글 있음 = 끝')을 고침.
+- `apps-script/Watchdog.gs` 새 `WATCH_GOING_RE`·`watchContEnded_`(앱 HJ_SCH_GOING_RE·hjSchContEnded 와 같은 셈)를 `watchContOn_`·`watchContDates_` 가 쓴다 →
+  진행 중 공정의 둘째 날부터도 9시 '[일정 알림]' 내일 줄과 구글 캘린더 날마다 사본에 남는다. `watchReported_` 자체는 그대로.
+- 검사 `tests/watchdog.unit.js` 41/41(새 v6.3 칸 — 옛 규칙 사본 `HJ_WATCHDOG_SRC` 에서 실패) · `office-ops-server-isolation.check.js` 에 v6.3 본문 SHA-256 승인 추가.
+- **운영 Apps Script 반영은 하지 않았다** — 병합 뒤 대표 확인을 받아 Watchdog.gs 만 바꾼다(트리거·배포·실행 그대로).
+
 ## 2026-12-08 v641 `hyeonjang-v641-dashlite` — 첫 화면에서 ☀️ 오늘의 브리핑·매출 칸 빼기
 
 대표 지시(12/8) "현장 웹에 오늘의 브리핑, 매출관련 제거해줘". **기본(이 기기에 `hj_dash_full` 없음)** 운영 대시보드에서 뺀 것:
