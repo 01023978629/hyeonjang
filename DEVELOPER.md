@@ -8,11 +8,11 @@
 ## 1. 아키텍처 한 장
 
 ```
-index.html (≈700KB, 스크립트 1개)
+index.html (≈5.7MB · 약 5.9만 행, 본문 스크립트 1개 + 외부 js 4개: exif-js(CDN)·media-safety.js·shared-todo-backup.js·operations-review.js)
 ├─ <style>            앱 전체 CSS (다크모드: body.dark)
 ├─ <body> 정적 골격    header(.brand) / #view / 하단탭 / #modalRoot / #aiSheet
 └─ <script> 단일 스크립트
-   ├─ CONFIG/헬퍼      COMPANY 상수(693행 부근), localDate/won/num/escapeHtml/uid …
+   ├─ CONFIG/헬퍼      COMPANY 상수(1470행 부근), localDate/won/num/escapeHtml/uid …
    ├─ 저장 계층        state(메모리) ⇄ serializeData()/applyData()
    │                   ├ PC: 폴더핸들 → _현장.json 자동저장 (FS Access API)
    │                   ├ 폰: 구글드라이브 gdSave/gdLoadDriveFiles

@@ -25,6 +25,7 @@ function assert(cond, msg) { if (!cond) throw new Error('assert: ' + msg); }
   page.on('dialog', d => d.accept());
   await page.route('https://**/*', route => route.abort());
   await page.addInitScript(() => { try { localStorage.setItem('hj_onboard_done', '1'); } catch (e) {} });
+  await page.clock.setFixedTime(new Date('2026-11-05T10:00:00+09:00')); // 오늘을 실제 날짜와 무관하게 고정
   await page.goto(APP, { waitUntil: 'domcontentloaded' });
   await page.waitForTimeout(1400);
   await page.evaluate(() => {
