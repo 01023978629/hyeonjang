@@ -3,6 +3,15 @@
 > 이 저장소에서 작업하는 모든 AI 에이전트(Codex·Claude)가 시작 전에 읽는 문서.
 > 2026-09-07 기준. 낡은 내용을 발견하면 **이 문서부터 고쳐라.**
 
+## 2026-12-11 v642 `hyeonjang-v642-schcont` — 여러 날 공정이 첫날 '진행' 보고로 끝나 보이지 않게(고객 일정 안내·이 현장 일정·자재·다음 공정)
+
+대표 12/11 '1번 진행'(AGENTS v591·v594 '다음 판 후보' ② 고객 쪽). 3일 공정의 1일째 저녁 '진행' 보고(🎙 음성 일지·[기록]·📋 일일 작업 보고) 하나로
+그 공정이 끝난 것으로 빠져, 🗓 고객 일정 안내 글에 '지금 잡혀 있는 남은 공사 일정이 없습니다'가 나가고 현장 '🗓 이 현장 일정'이 0건이 됐다.
+- 새 `hjSchDoneNow(s)` = 여러 날(hjSchSpan days>1)이면 `hjSchContEnded`(진행·진행중·시작·NN% 보고면 아직), 하루짜리는 예전처럼 `hjSchReported`. 🌙 오늘 마감(hjDayCloseData)과 같은 셈.
+- 바꾼 곳 다섯: `hjCustSchedRows`(고객 일정 안내) · viewProject 'v364 🗓 이 현장 일정' · `hjMatSchOptions`(자재 '어느 공정용') · `hjMatPlanRows`(📋 발주 점검) · `hjHandoffNext`(다음 공정 알리기).
+- 안 바꾼 것: `hjPhaseDelays`·🔄 맞추기(45756·45764·45833 줄, hjCalSyncGoing 따로)·서버 Watchdog `watchReported_`(같은 문제 — 바꾸려면 Apps Script 다시 올림, 대표 확인). 저장 형식·새 키 없음, 고객 발송 없음.
+- 검사 `tests/schcont-v642.unit.js` 6/6(VM, 오늘 2026-11-05 고정) · 변이 `HJ_V642_MUTATION` old-rule·cust-old·mat-old·plan-old·handoff-old·site-old 가 각각 ①~⑥에서 실패 · `HJ_V642_BASELINE=52eaadb`(v641) 은 ②에서 실패.
+
 ## 2026-12-08 v641 `hyeonjang-v641-dashlite` — 첫 화면에서 ☀️ 오늘의 브리핑·매출 칸 빼기
 
 대표 지시(12/8) "현장 웹에 오늘의 브리핑, 매출관련 제거해줘". **기본(이 기기에 `hj_dash_full` 없음)** 운영 대시보드에서 뺀 것:
