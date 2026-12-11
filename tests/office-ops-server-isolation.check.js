@@ -459,7 +459,11 @@ const approvedWatchdogV61Sha256 = 'fdebd6b5480d1b98b92a1bf08e1e71a06de07d0b1d4ee
 // (다시 보내려면 testWatchResendNow = forceResend) · 만든 '[일정 알림]' 일정에 hjAlertDay 태그를 붙이고 그 태그(또는 옛 판 본문 표시)가 있는
 // 일정만 지움 — 사장님이 직접 만든 같은 이름 일정은 그대로. 이 정확한 본문(SHA-256, 줄끝 LF)만 더 허용한다.
 const approvedWatchdogV62Sha256 = 'b21785e1e2e4334a280781124805ac0843f36c5b6c21a7cb9277fb65d15495c4';
-const approvedWatchdogShas = [approvedWatchdogV6Sha256, approvedWatchdogV61Sha256, approvedWatchdogV62Sha256];
+// 2026-12-11 대표 '1번 진행' 뒤 '계속 진행해 2시간동안'(다음 할 일 2번 '파수꾼 9시 일정 알림') — watch-v6.3: 여러 날 공정의 1일째 진행 중 보고
+// (진행·진행중·시작·NN%)는 끝이 아니다(watchContEnded_ — 앱 hjSchContEnded 와 같은 셈). 그 밖은 v6.2 그대로. 이 정확한 본문(SHA-256, 줄끝 LF)만 더 허용한다.
+// PR 로만 올림 — 병합·운영 Apps Script 반영은 대표가 따로 확인한다.
+const approvedWatchdogV63Sha256 = 'f46a167cec4dcef6d1ad60dc7542ba1ae60b42389eb8b8803e7c13be5472b9e0';
+const approvedWatchdogShas = [approvedWatchdogV6Sha256, approvedWatchdogV61Sha256, approvedWatchdogV62Sha256, approvedWatchdogV63Sha256];
 // 2026-11-19 사용자 요청·승인(작업 목록 항목 32 '관리사무소 접수를 현장 전체 자료 서버에서 떼어 내기'):
 // OfficeIntake.gs 에 스크립트 속성 스위치(OFFICE_INTAKE_MODE=external)와 별도 접수 프로젝트(apps-script-office-intake/)용
 // 저장 나눔(oiRole_·oiSplit*)을 더하고, README_APPS_SCRIPT.md 에 그 계약(속성 두 개·office-intake-moved)을 적었다.
@@ -510,7 +514,7 @@ function assertProtectedSnapshot(entries, label) {
         label + ': relay must equal Task 1 plus only the exact single post-auth shared-todo dispatch');
     } else if (original.path === 'apps-script/Watchdog.gs') {
       assert.equal(current.text === original.text || approvedWatchdogShas.includes(sha256Text(current.text)), true,
-        label + ': Watchdog must equal the fixed baseline or the exact approved watch-v6 · watch-v6.1 · watch-v6.2');
+        label + ': Watchdog must equal the fixed baseline or the exact approved watch-v6 · watch-v6.1 · watch-v6.2 · watch-v6.3');
     } else if (original.path === 'apps-script/appsscript.json') {
       assert.equal(current.text === original.text || current.text === approvedMediaManifestText, true,
         label + ': manifest must equal fixed baseline plus the exact external_request scope');

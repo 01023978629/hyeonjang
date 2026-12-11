@@ -31,6 +31,10 @@
  *     그 사이 내일 일정이 없으면 보내지 않는다 — 10시에 내일 일정이 생기면 그때 보낸다.
  *   · 예전 '[파수꾼]' 요약(WATCH_SUMMARY=1)은 그대로 선택 사항. 앱 캘린더 맞추기·v588 바로 읽기는 '[일정 알림]' 일정을 앱 일정으로 들이지 않는다.
  *
+ * watch-v6.3 (2026-12-11 대표 '계속 진행' — 다음 할 일 2번 "파수꾼 9시 일정 알림"):
+ *   · 여러 날 공정이 1일째 '진행' 보고(진행·진행중·시작·NN%) 하나로 끝난 것으로 빠지지 않는다 — 둘째 날부터도 9시 '[일정 알림]'과
+ *     구글 캘린더 날마다 사본에 남는다. '완료' 보고나 진행률 없는 옛 보고면 예전처럼 끝. 앱 hjSchContEnded(v591)와 같은 셈.
+ *
  * watch-v6.2 (2026-12-10 대표 요청 "파수꾼 세 가지 안전 보강"):
  *   · 남아 있던 설치 확인용 testWatchNow 트리거를 watchTriggerTidy_ 가 지운다(그 트리거가 한 시간마다 강제 실행의 원인이었다).
  *   · force 만으로는 오늘 이미 보낸 '[일정 알림]'을 다시 만들지 않는다 — 다시 만들려면 testWatchResendNow(forceResend).
@@ -86,7 +90,8 @@
 
 // watch-v6.2 (2026-12-10 대표 요청 "파수꾼 세 가지 안전 보강"): 남은 testWatchNow 트리거 청소 · force 만으로는 오늘 알림을 다시 만들지 않음
 // (다시 보내려면 testWatchResendNow) · 만든 '[일정 알림]' 일정에 hjAlertDay 태그를 붙여 그 태그가 있는 것만 지움(사장님이 직접 만든 같은 이름 일정은 건드리지 않음).
-var WATCH_VERSION = 'watch-v6.2';
+// watch-v6.3 (2026-12-11): 여러 날 공정의 진행 중 보고는 끝이 아니다(watchContEnded_ — 앱 hjSchContEnded 와 같은 셈)
+var WATCH_VERSION = 'watch-v6.3';
 var WATCH_FN = 'dailyWatch';
 var WATCH_TEST_FN = 'testWatchNow';   // 설치 확인용 함수 — 이 함수로 만든 트리거가 남아 있으면 매시간 강제 실행이 된다(정리 대상)
 var WATCH_SHEET_NAME = '파수꾼 현황판';
@@ -726,9 +731,15 @@ function watchReported_(sc) {
   var rp = sc && sc.report;
   return !!(rp && (rp.progress === '완료' || String(rp.done || '').replace(/\s+/g, '')));
 }
+// watch-v6.3 여러 날 공정이 '끝났나'는 보고가 있느냐가 아니라 진행률로 본다(앱 HJ_SCH_GOING_RE·hjSchContEnded 와 같은 셈).
+// 진행률이 '하는 중'(시작·진행·진행중·NN%)이면 이어지는 날은 그대로 이어진다. '완료'·진행률 없는 옛 보고는 예전처럼 끝.
+var WATCH_GOING_RE = /^(시작|진행|진행중|\d{1,2}%)$/;
+function watchContEnded_(sc) {
+  return watchReported_(sc) && !WATCH_GOING_RE.test(String(sc.report.progress || '').trim());
+}
 // 그날이 그 일정의 '이어지는 날'이면 {day, days, to} — 일요일·완료 보고·기간 밖은 null
 function watchContOn_(sc, ymd) {
-  if (!sc || !sc.date || !(ymd > String(sc.date)) || watchReported_(sc)) return null;
+  if (!sc || !sc.date || !(ymd > String(sc.date)) || watchContEnded_(sc)) return null;
   var sp = watchSpan_(sc);
   if (sp.days < 2 || ymd > sp.to) return null;
   var d = new Date(ymd + 'T00:00:00');
@@ -983,7 +994,7 @@ function watchFromGoogle_(sc) {
 }
 // 그 일정이 이어지는 날(시작일 다음 날 ~ 끝, 일요일 제외, 완료 보고면 없음) — 앱 hjSchContDates 와 같은 셈
 function watchContDates_(sc) {
-  if (!sc || !sc.date || watchReported_(sc)) return [];
+  if (!sc || !sc.date || watchContEnded_(sc)) return [];
   var sp = watchSpan_(sc);
   if (sp.days < 2) return [];
   var dt = new Date(String(sp.from) + 'T00:00:00');
