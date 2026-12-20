@@ -21,8 +21,8 @@ let html = process.env.HJ_V644_BASELINE
   ? execFileSync('git', ['show', process.env.HJ_V644_BASELINE + ':index.html'], { cwd: ROOT, encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 })
   : fs.readFileSync(path.join(ROOT, 'index.html'), 'utf8');
 const MUT = {
-  'no-asv': ['rows.push(newRow(g,base,going?hjCalSyncGoingRef(going.s):asv?hjCalSyncAsRef(asv.s):undefined));', 'rows.push(newRow(g,base,going?hjCalSyncGoingRef(going.s):undefined));'],
-  'no-quiet': ['(extra&&(extra.done||extra.going||extra.asv))', '(extra&&(extra.done||extra.going))'],
+  'no-asv': ["rows.push(newRow(g,base,going?hjCalSyncGoingRef(going.s):asv?hjCalSyncAsRef(asv.s):near?{lagNear:", "rows.push(newRow(g,base,going?hjCalSyncGoingRef(going.s):false?hjCalSyncAsRef(asv.s):near?{lagNear:"],   // v648 lagNear 가 붙어 기준 글을 맞춤
+  'no-quiet': ['(extra&&(extra.done||extra.going||extra.asv||extra.lagDel||extra.lagNear))', '(extra&&(extra.done||extra.going||extra.lagDel||extra.lagNear))'],   // v648 lagDel·lagNear 가 붙어 기준 글을 맞춤
   'no-report-guard': ['projOk(g,a.s.project)&&!hjSchReported(a.s)&&hjAsForSched(a.s));', 'projOk(g,a.s.project)&&hjAsForSched(a.s));'],
   'no-proj-guard': ['a.key===g.key&&projOk(g,a.s.project)&&!hjSchReported(a.s)&&hjAsForSched(a.s));', 'a.key===g.key&&!hjSchReported(a.s)&&hjAsForSched(a.s));']
 };
