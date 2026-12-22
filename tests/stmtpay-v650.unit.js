@@ -1,5 +1,6 @@
 /* v650 🤖 내역서 수금(stmt_pay) — 가짜 장부로 계획·미리보기·입금·카톡 승인 반영까지. 브라우저·폴더·서버 없이 VM 에서 돈다.
-   변이 HJ_V650_MUTATION: amt-default-off ① · left-check-off ③ · paid-skip-off ④ · future-off ⑥ · auto-off ⑨ */
+   변이 HJ_V650_MUTATION: amt-default-off ① · left-check-off ③ · paid-skip-off ④ · future-off ⑥ · auto-off ⑨
+   after-off ⑭ · toast-off ⑮ · received-text ⑯ · duplicate-site ⑰ · replay-off ⑱ · site-key ⑳ */
 'use strict';
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
@@ -12,6 +13,12 @@ const MUT = {
   'auto-off': ["HJ_KAKAO_AUTO_TOOLS.add('stmt_pay');", '//'],
   'future-off': ["if(d>today)return '입금일이 미래예요", "if(false)return '입금일이 미래예요"],
   'amt-default-off': ['const amt=a.amt===undefined?s.left:Math.round(a.amt);', 'const amt=Math.round(a.amt);'],
+  'after-off': ['남은돈:after?.left??null', '남은돈:after.left'],
+  'toast-off': ["payWon+=out.합계", 'payWon+=0'],
+  'received-text': ['p.received=num(p.received)+amt;', 'p.received=(p.received||0)+amt;'],
+  'duplicate-site': ["if(dup)return bad('이름이 같은 현장", "if(false)return bad('이름이 같은 현장"],
+  'replay-off': ["done.add(x.stmtPay.slice(3))", "void 0"],
+  'site-key': ['const tot=Object.create(null);s.quotes.forEach', 'const tot={};s.quotes.forEach'],
 };
 if (process.env.HJ_V650_MUTATION) {
   const m = MUT[process.env.HJ_V650_MUTATION]; assert.ok(m, 'unknown mutation ' + process.env.HJ_V650_MUTATION);
@@ -42,11 +49,12 @@ const TODAY = '2026-12-23', NOW = Date.parse(TODAY + 'T03:00:00Z'), TOOL = 'stmt
 const SRC = '작업내역서_가상거래.xlsx', LABEL = '가상거래 작업내역서 12/10', A = '가상현장 가', B = '가상현장 나';
 const args = { src: SRC, d: '2026-12-22', left: 5200000, label: '다른 이름' };
 let dirty = 0, seq = 0, staff = false, snaps = 0, passed = 0;
+let notice = '';
 const X = vm.createContext({
   structuredClone, localDate: () => TODAY, uid: () => 'test' + (++seq), markDirty: () => { dirty++; },
   aiOpsEnsureState: () => null, portalAutoSync: () => {}, hjStmtApplyMask: s => s, hjPayPct: () => '', window: {}, hjPhotoScanDir: () => null,
   __tabStale: false, __appVersionUpdating: false, __hjKakaoApplying: false, __hjKakaoPending: null, hjStaffOn: () => staff,
-  hjSnapshot: () => { snaps++; }, hjClaudeInboxNoticeRefresh: () => {}, toast: () => {}
+  hjSnapshot: () => { snaps++; }, hjClaudeInboxNoticeRefresh: () => {}, toast: s => { notice = s; }
 });
 const tools = html.match(/^const AI_TOOLS\s*=\s*\[[\s\S]*?^\];/m);
 assert.ok(tools, 'AI_TOOLS');
@@ -55,7 +63,7 @@ const plain = v => JSON.parse(JSON.stringify(v));
 const req = (a, id = 'kb-test') => ({ id, tool: TOOL, args: a, approved: { via: 'kakao', at: new Date(NOW).toISOString() } });
 function seed() {
   const q = (project, price) => ({ project, items: [{ qty: 1, price }], stmt: { src: SRC, doc: '작업내역서', to: '가상거래', date: '2026-12-10' } });
-  dirty = snaps = 0; staff = false;
+  dirty = snaps = 0; staff = false; notice = '';
   X.state = { quotes: [q(A, 3200000), q(B, 2000000)], projects: [{ name: A }, { name: B }], payLog: [], claudeDone: [] };
   return X.state;
 }
@@ -200,6 +208,64 @@ test('⑨ 도구 표·늘 확인·카톡 승인·7일 제한', () => {
     assert.equal(X.state.payLog.length, 5000);
     assert.equal(X.hjStmtLedger()[0].left, 5199000);
     assert.equal(out.남은돈, X.hjStmtLedger()[0].left);
+  });
+  test('⑭ 쓰고 나서 내역서가 사라져도 입금 성공 · 잔액은 모름', () => {
+    const apply = X.hjStmtPayApply;
+    X.hjStmtPayApply = (...a) => { const r = apply(...a); X.state.quotes = []; return r; };
+    try {
+      const out = X.hjStmtPayTool({ ...args, amt: 1000 });
+      assert.equal(out.남은돈, null); assert.equal(out.합계, 1000);
+      assert.equal(X.state.payLog.length, 2);
+    } finally { X.hjStmtPayApply = apply; }
+  });
+
+  seed();
+  const other = '시험_다른장.xlsx';
+  X.state.quotes.push({ project: A, items: [{ qty: 1, price: 600000 }], stmt: { src: other } });
+  assert.equal(await X.hjKakaoAutoApply({ ok: true, requests: [
+    req(args), req(args, 'kb-paid'), req({ src: other, d: TODAY }, 'kb-other'), req({ src: '없음' }, 'kb-held')
+  ] }), 2);
+  assert.match(notice, /이미 있던 1건.*💰 내역서 수금 2장 · 5,800,000원/);
+  console.log('PASS stmtpay-v650 ⑮ 토스트는 적은 장수·입금 합계만'); passed++;
+
+  test('⑯ 문자열 누계도 숫자로 더한다', () => {
+    X.state.projects[0].received = '1,200,000';
+    X.state.payLog.push({ stmt: SRC, project: A, amt: 1200000 });
+    X.hjStmtPayTool({ ...args, left: 4000000, amt: 1001 });
+    assert.equal(X.state.projects[0].received, 1200501);
+  });
+  test('⑰ 이름이 같은 현장이 둘이면 임의로 골라 적지 않는다', () => {
+    X.state.projects.push({ name: B });
+    block(args, 'bad', /이름이 같은 현장/);
+  });
+
+  seed();
+  assert.equal(await X.hjKakaoAutoApply(batch), 1);
+  const saved = plain(X.state);
+  // 같은 자료를 받은 기기에서 처리 번호 500개가 전부 바뀌어도, 이력에 있는 일부 입금은 한 번만.
+  X.state = { ...saved, claudeDone: Array.from({ length: 500 }, (_, i) => 'kb-new-' + i) };
+  assert.equal(await X.hjKakaoAutoApply(batch), 0);
+  assert.equal(X.hjStmtLedger()[0].paid, 1000);
+  seed();
+  assert.equal(await X.hjKakaoAutoApply(batch), 1);
+  assert.deepEqual(plain(X.state.payLog), saved.payLog, '같은 승인 건을 두 기기에서 따로 읽어도 같은 묶음');
+  console.log('PASS stmtpay-v650 ⑱ 처리 번호 상한 뒤 재수신·두 기기의 입금 묶음'); passed++;
+
+  seed();
+  X.hjStmtPayTool({ ...args, amt: 1200000 });
+  assert.equal(await X.hjKakaoAutoApply({ ok: true, requests: [stale] }), 0);
+  const retry = req({ ...args, amt: 4000000, left: 4000000 }, 'kb-new');
+  const both = { ok: true, requests: [stale, retry] };
+  assert.equal(await X.hjKakaoAutoApply(both), 1);
+  assert.equal(await X.hjKakaoAutoApply(both), 0);
+  assert.equal(X.hjStmtLedger()[0].paid, 5200000);
+  assert.deepEqual(X.state.claudeDone, [retry.id, stale.id]);
+  console.log('PASS stmtpay-v650 ⑲ 잔액 변경 보류 뒤 새 결재만 입금'); passed++;
+
+  test('⑳ 현장 이름이 객체 속성과 같아도 배분에서 빠지지 않는다', () => {
+    X.state.quotes[0].project = X.state.projects[0].name = 'constructor';
+    X.hjStmtPayTool(args);
+    assert.equal(X.state.projects[0].received, 3200000);
   });
   console.log(passed + ' passed');
 })().catch(e => { console.error(e); process.exitCode = 1; });

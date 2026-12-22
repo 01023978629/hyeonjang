@@ -19,6 +19,11 @@
   `tests/kakaostatus-v633.unit.js` 의 자동 도구 목록과 fail-not-recorded 변이 기준 글을 맞췄다(변이 ①에서 실패). 관련 기존 단위 검사 15개 파일과 정적 검사 7개 통과.
   이 샌드박스에서 `node tests/run-all.js` 는 자식 프로세스, stmtpay-v527·stmtdone-v590 e2e 는 Chromium 을 띄울 때 `spawn EPERM` 으로 시작하지 못했다. 실제 카톡봇·폰 연동은 미확인.
 - 한계 — left 를 안 보내면 요청 뒤 잔액이 바뀌었는지 모른다. 기존 수금 이력 5천 건 상한도 그대로라 예전 입금이 밀려나면 장부 잔액이 늘 수 있다. 답의 남은돈은 저장 뒤 장부를 다시 읽는다(⑬).
+- 2차(12/23 · 코덱스2 → 사용 한도로 멈춘 뒤 Claude 가 시험·마무리) — 카톡 승인 번호를 입금 묶음 id 로(stmtPay `sp-kb-…`): claudeDoneSet 이 수금 이력에서 그 번호를 읽어
+  처리 번호 500개 상한에서 밀려나거나 다른 기기에서 다시 받아도 한 번만 적는다. hjPayRecordAdd 는 received 가 '1,200,000' 같은 문자열이어도 num 으로 더한다.
+  배분 표는 Object.create(null)(현장 이름이 __proto__ 같아도 빠지지 않게) · 이름이 같은 현장이 여럿이면 보류 · after 없음 대비 · 카톡 반영 토스트에 '💰 내역서 수금 N장 · 금액'.
+  검사 20건 · 변이 11개(after-off ⑭ · toast-off ⑮ · received-text ⑯ · duplicate-site ⑰ · replay-off ⑱ · site-key ⑳ 추가) 모두 검출. 카톡봇 쪽 계약 검사(tests/test_v1968_stmtpay_contract.py, HJ_REPO)가
+  봇 collect.build 와 이 장부의 src·합계·남은 돈이 같은지(부가세·집계 제외·현장 없는 견적·일부 입금 포함), 봇 결재 payload 가 hjKakaoApplyBatch 로 들어가고 두 번째는 '이미'인지 본다.
 
 ## 2026-12-22 v649 `hyeonjang-v649-dotfolder` — 📂 새 PC: 숨김(.) 폴더를 현장 자료로 읽지 않게 · 빈 자료·적은 자료가 폴더 저장본을 덮지 않게
 

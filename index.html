@@ -13690,7 +13690,7 @@ function aiPickPhotos(a){
   return fs;
 }
 
-async function aiToolRun(name,a){
+async function aiToolRun(name,a,kakaoId){
   a=a||{};
   const cut=(s,n)=>String(s==null?'':s).slice(0,n||40);
   switch(name){
@@ -13786,7 +13786,7 @@ async function aiToolRun(name,a){
       if(put){if(typeof __photoCache!=='undefined')__photoCache.key=null;markDirty();render();}
       return {결과:'사진 넣기',현장:pj,넣음:put,이미:already,건너뜀:skipped,못찾음:missing};
     }
-    case 'stmt_pay':return hjStmtPayTool(a);
+    case 'stmt_pay':return hjStmtPayTool(a,kakaoId);
     case 'stmt_line_edit':return hjStmtFixApply(a);   // v629 내역서 줄 고치기(아래 hjStmtFixApply)
     case 'stmt_apply':return hjStmtApplyRun(a);   // v631 내역서 반영 — 애매하지 않을 때만(아래 hjStmtApplyRun · 애매하면 throw → 요청함에 남음)
     case 'fill_customer':{
@@ -14782,7 +14782,13 @@ function claudeReqDecode(raw){
   all.forEach(r=>{ const why=claudeReqBad(r); if(why){bad.push(why);return;} if(done.has(r.id))return; fresh.push(r); });
   return {ok:true,requests:fresh,bad:bad,total:all.length,via:'link'};
 }
-function claudeDoneSet(){state.claudeDone=state.claudeDone||[];return new Set(state.claudeDone);}
+function claudeDoneSet(){
+  state.claudeDone=state.claudeDone||[];
+  const done=new Set(state.claudeDone);
+  // v650 처리 번호 500개에서 밀려나도 같은 카톡 수금(일부 입금 포함)은 한 번만.
+  for(const x of state.payLog||[])if(typeof x?.stmtPay==='string'&&x.stmtPay.startsWith('sp-kb-'))done.add(x.stmtPay.slice(3));
+  return done;
+}
 // 요청 1건이 형식에 맞는가 — 형식이 깨진 건 조용히 버리지 않고 이유를 남긴다
 function claudeReqBad(r){
   if(!r||typeof r!=='object')return '형식 오류';
@@ -15284,7 +15290,8 @@ async function hjKakaoApplyBatch(r){
     cand.forEach(q=>{if(q.tool==='stmt_apply'&&q.args&&typeof q.args==='object')__hjStmtTrustedArgs.add(q.args);});   // v633 카톡 승인 요청만 봇이 읽은 칸을 쓴다
     await hjStmtApplyPrepAll(cand);   // v631 내역서 반영은 원본을 읽어 미리 셈해 둔다(고르기는 동기 — 원본 없음·애매함이면 아래에서 고르지 않음)
     const failed=new Map();
-    let n=0,same=0,custMiss=0,wlMiss=0,stmtN=0,stmtWon=0,stmtEx=0,selected=0;
+    let n=0,same=0,custMiss=0,wlMiss=0,stmtN=0,stmtWon=0,stmtEx=0,payWon=0,selected=0;
+    const paySrc=new Set();
     const stillCurrent=()=>!__hjKakaoPending&&!state._demo&&!hjStaffOn()&&!__tabStale&&!__appVersionUpdating;
     const apply=async (group,photo)=>{
       const list=group.filter(q=>hjKakaoUnitReady(q,now)).filter(q=>hjKakaoAutoCanWrite(q)).slice(0,HJ_KAKAO_AUTO_MAX-selected);
@@ -15296,7 +15303,7 @@ async function hjKakaoApplyBatch(r){
       try{await hjSnapshot('📲 카톡 승인 요청 반영 전 — '+list.length+'건',true);}catch(e){}
       for(const q of list){
         if(!stillCurrent())break;
-        if(q.tool==='stmt_pay'&&state.claudeDone?.includes(q.id))continue;   // v650 한 묶음에 같은 id 가 두 번 와도 일부 입금은 한 번만
+        if(q.tool==='stmt_pay'&&claudeDoneSet().has(q.id))continue;   // v650 한 묶음에 같은 id 가 두 번 와도 일부 입금은 한 번만
         if(photo&&(hjKakaoPhotoBusyWhy()||window.__hjScanBusyAt!==scanAt||lostPhoto(q)))continue;
         const a=q.args||{};
         try{
@@ -15306,10 +15313,14 @@ async function hjKakaoApplyBatch(r){
             const out=await aiToolRun(q.tool,a);
             if(out&&out.이미)same++;else{n++;stmtN++;stmtWon+=Math.round(num(out&&out.금액));stmtEx+=(out&&out.견적따로)||0;}
           }
+          else if(q.tool==='stmt_pay'){
+            const out=await aiToolRun(q.tool,a,q.id);
+            if(out.이미)same++;else{n++;paySrc.add(a.src);payWon+=out.합계;}
+          }
           else{
             const out=await aiToolRun(q.tool,a);
             if(photo&&(out?.못찾음>missing.get(q).size||lostPhoto(q)))continue;   // 도구 안에서 기다리는 사이 사진이 빠졌으면 다시 처리할 수 있게 둔다
-            if((q.tool==='add_project'&&out&&out.결과==='이미 있는 현장')||(q.tool==='report_worklog'&&out&&!out.적음&&!out.덧붙임)||(q.tool==='stmt_pay'&&out&&out.이미)||(q.tool==='fill_customer'&&out&&!out.칸)||(q.tool==='stmt_line_edit'&&out&&!out.고침))same++;else n++;   // v624 채울 빈 칸이 없었으면 건너뜀으로(하나도 못 넣었으면 fill_customer 가 throw — 요청함에 남음) · v625 적은 줄이 0이고 '이미'뿐이면 건너뜀
+            if((q.tool==='add_project'&&out&&out.결과==='이미 있는 현장')||(q.tool==='report_worklog'&&out&&!out.적음&&!out.덧붙임)||(q.tool==='fill_customer'&&out&&!out.칸)||(q.tool==='stmt_line_edit'&&out&&!out.고침))same++;else n++;   // v624 채울 빈 칸이 없었으면 건너뜀으로(하나도 못 넣었으면 fill_customer 가 throw — 요청함에 남음) · v625 적은 줄이 0이고 '이미'뿐이면 건너뜀
             if(q.tool==='fill_customer'&&out)custMiss+=(out.못찾음||0)+(out.잘못된값||0);   // v624 일부만 못 넣은 줄은 토스트로 알린다
             if(q.tool==='report_worklog'&&out)wlMiss+=(out.못찾음||0)+(out.일정없음||0)+(out.잘못된값||0);   // v625 일부만 못 적은 줄도 토스트로
           }
@@ -15336,7 +15347,7 @@ async function hjKakaoApplyBatch(r){
     const heldChanged=!!held&&!__hjKakaoPending&&!state._demo&&hjKakaoHeldSave(held,failed,r);   // v633 들어간 요청의 까닭은 지우고, 실패한 요청은 적는다(바뀐 게 있을 때만)
     if(n+same>doneBeforeRead||heldChanged)markDirty();
     if(n||same||heldChanged){try{hjClaudeInboxNoticeRefresh();}catch(e){}}
-    if(n)toast('📲 카톡에서 승인한 요청 '+n+'건을 현장웹에 넣었어요'+(same?' · 이미 있던 '+same+'건은 건너뜀':'')+(custMiss?' · 고객 칸 못 넣은 줄 '+custMiss+'개(현장 이름·번호 확인)':'')+(wlMiss?' · 작업일지 못 적은 줄 '+wlMiss+'개(현장 이름·날짜·그날 일정 확인)':'')+(stmtN?' · 📑 내역서 '+stmtN+'장 '+won(stmtWon)+(stmtEx?'(견적이 따로 있는 현장 '+stmtEx+'곳 — 내역서로 대신하면 그 견적을 집계 제외)':''):''));
+    if(n)toast('📲 카톡에서 승인한 요청 '+n+'건을 현장웹에 넣었어요'+(same?' · 이미 있던 '+same+'건은 건너뜀':'')+(custMiss?' · 고객 칸 못 넣은 줄 '+custMiss+'개(현장 이름·번호 확인)':'')+(wlMiss?' · 작업일지 못 적은 줄 '+wlMiss+'개(현장 이름·날짜·그날 일정 확인)':'')+(paySrc.size?' · 💰 내역서 수금 '+paySrc.size+'장 · '+won(payWon):'')+(stmtN?' · 📑 내역서 '+stmtN+'장 '+won(stmtWon)+(stmtEx?'(견적이 따로 있는 현장 '+stmtEx+'곳 — 내역서로 대신하면 그 견적을 집계 제외)':''):''));
     return n;
   }catch(e){try{console.debug('[카톡 승인 요청] 건너뜀',e&&e.message||e);}catch(_){}return 0;}
 }
@@ -37778,7 +37789,7 @@ function hjPayRecordAdd(p,rec,target){
   if(!p||!(amt>0)||!d)return false;
   if(rec&&(Object.prototype.hasOwnProperty.call(rec,'issue')||Object.prototype.hasOwnProperty.call(rec,'method'))){rec={...rec};hjTaxIssueApply(rec,hjTaxIssueNormalize(rec,rec));}
   const pjName=p.name;
-  p.received=(p.received||0)+amt;
+  p.received=num(p.received)+amt;   // 예전 저장본은 '1,200,000' 같은 문자열도 있다
   book.payLog=book.payLog||[];
   book.payLog.push(Object.assign({},rec,{d:d,project:pjName,amt:amt}));
   if(book.payLog.length>5000)book.payLog=book.payLog.slice(-5000);
@@ -43490,8 +43501,8 @@ function hjStmtLedger(){
 // 받은 금액을 그 내역서 현장들에 남은 돈 비율로 — [{project,total,left,amt}] (합 = amt). 남은 돈보다 많거나 0 이하면 null
 function hjStmtPayPlan(s,amt){
   amt=Math.round(num(amt));
-  const paid={};(state.payLog||[]).forEach(x=>{if(x&&x.stmt===s.src)paid[x.project]=(paid[x.project]||0)+Math.round(num(x.amt));});
-  const tot={};s.quotes.forEach(q=>{tot[q.project]=(tot[q.project]||0)+quoteCalc(q).total;});
+  const paid=Object.create(null);(state.payLog||[]).forEach(x=>{if(x&&x.stmt===s.src)paid[x.project]=(paid[x.project]||0)+Math.round(num(x.amt));});
+  const tot=Object.create(null);s.quotes.forEach(q=>{tot[q.project]=(tot[q.project]||0)+quoteCalc(q).total;});
   const rows=Object.keys(tot).map(p=>({project:p,total:tot[p],left:Math.max(0,tot[p]-(paid[p]||0))})).filter(r=>r.left>0);
   const left=rows.reduce((a,r)=>a+r.left,0);
   if(!(amt>0)||amt>left)return null;
@@ -43513,7 +43524,7 @@ function hjStmtPayApply(src,o){
   if(ps.some(p=>!p))throw new Error('지워진 현장이 있어 나눠 적을 수 없어요: '+rows.filter((r,i)=>!ps[i]).map(r=>r.project).join(', '));
   const method=['현금','계좌이체','카드','기타'].includes(o&&o.method)?o.method:'';
   const proof=HJ_PROOF[o&&o.proof]?o.proof:'';
-  const payer=String(o&&o.payer||'').trim().slice(0,30),grp=/^sp[a-z0-9]{3,40}$/.test(String(o&&o.grp||''))?String(o.grp):'sp'+uid();   // v538 여러 장을 한 번에 받으면 같은 묶음 id
+  const payer=String(o&&o.payer||'').trim().slice(0,30),grp=/^sp(?:[a-z0-9]{3,40}|-kb-[0-9A-Za-z-]{1,60})$/.test(String(o&&o.grp||''))?String(o.grp):'sp'+uid();   // v538 여러 장을 한 번에 받으면 같은 묶음 id
   rows.forEach((r,i)=>{
     const rec={d,project:r.project,amt:r.amt,stmt:src,stmtPay:grp,memo:'📑 '+((s.to?s.to+' ':'')+s.doc+' '+s.date).trim()};
     if(method)rec.method=method;
@@ -43556,15 +43567,19 @@ function hjStmtPayToolPlan(a){
   const amt=a.amt===undefined?s.left:Math.round(a.amt);
   const why=hjStmtPayCheck(s.src,amt,a.d);
   if(why)return bad(why);
-  return {st:'ok',why:'',s,amt,rows:hjStmtPayPlan(s,amt)};
+  const rows=hjStmtPayPlan(s,amt);
+  const dup=rows.find(r=>state.projects.filter(p=>p&&p.name===r.project).length>1);
+  if(dup)return bad('이름이 같은 현장이 여럿입니다 — '+dup.project);
+  return {st:'ok',why:'',s,amt,rows};
 }
-function hjStmtPayTool(a){
+function hjStmtPayTool(a,kakaoId){
   const P=hjStmtPayToolPlan(a);
   if(P.st==='same')return {이미:true,내역서:hjBankStmtLabel(P.s),남은돈:0};
   if(P.st!=='ok')throw new Error(P.why);
-  const r=hjStmtPayApply(P.s.src,{amt:P.amt,d:a.d,method:a.method});
+  // 카톡 승인 번호는 도구 인자에서 받지 않는다. 같은 요청이면 기기가 달라도 같은 묶음.
+  const r=hjStmtPayApply(P.s.src,{amt:P.amt,d:a.d,method:a.method,grp:kakaoId?'sp-'+kakaoId:''});
   const after=hjStmtLedger().find(x=>x.src===P.s.src);   // 이력 5천 건을 넘으면 예전 입금이 빠질 수 있어 장부를 다시 본다
-  return {적음:r.rows.length,합계:r.total,내역서:hjBankStmtLabel(P.s),남은돈:after.left,현장:r.rows.map(x=>x.project+' '+won(x.amt))};
+  return {적음:r.rows.length,합계:r.total,내역서:hjBankStmtLabel(P.s),남은돈:after?.left??null,현장:r.rows.map(x=>x.project+' '+won(x.amt))};
 }
 // 실행 뒤에도 같은 제목 — 요청에 금액이 없으면 '남은 돈 전액'. 장부에서 확인한 이름·금액은 미리보기와 결과에.
 function hjStmtPayToolSummary(a){
