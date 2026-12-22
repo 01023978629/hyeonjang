@@ -30,7 +30,7 @@ const MUT = {
   'tool-no-reason': ["  if(!HJ_KAKAO_AUTO_TOOLS.has(q.tool))return {st:'tool',", "  if(false)return {st:'tool',"],
   'old-no-reason': ['  if(n-t>HJ_KAKAO_AUTO_DAYS*86400000)return {st:\'old\',', '  if(false)return {st:\'old\','],
   'fix-pc-always': ["fix:P.fix||(D&&D.ask?'folder':'pc')}", "fix:P.fix||'pc'}"],
-  'fail-not-recorded': ["      }catch(e){failed.set(q.id,{st:'fail',", "      }catch(e){({st:'fail',"],
+  'fail-not-recorded': ["failed.set(q.id,{st:'fail',", "({st:'fail',"],
   'no-mask': ['const why=hjStmtApplyMask(String(h&&h.why||', 'const why=(String(h&&h.why||'],
   'no-held-save': ['    const heldChanged=!!held&&!__hjKakaoPending&&!state._demo&&hjKakaoHeldSave(held,failed,r);', '    const heldChanged=false;'],
   'wait-overwrites': ["  if(n.st==='wait')return e.st==='hold'||e.st==='fail'||(e.st==='wait'&&e.dev==='folder');", "  if(n.st==='wait')return false;"],
@@ -438,7 +438,7 @@ async function test(name, fn) { await fn(); passed++; console.log('PASS kakaosta
     assert.equal(await apply([T]), 0); assert.equal(run('return state.aiOps;'), null, '체험');
     run('state._demo=false;');
     assert.deepEqual(run('return [...HJ_KAKAO_AUTO_VIA].sort();'), ['kakao', 'manager']);
-    assert.deepEqual(run('return [...HJ_KAKAO_AUTO_TOOLS].sort();'), ['add_note', 'add_project', 'add_schedule', 'apt_unit_link', 'assign_photo_files', 'fill_customer', 'report_worklog', 'stmt_apply', 'stmt_line_edit'],
+    assert.deepEqual(run('return [...HJ_KAKAO_AUTO_TOOLS].sort();'), ['add_note', 'add_project', 'add_schedule', 'apt_unit_link', 'assign_photo_files', 'fill_customer', 'report_worklog', 'stmt_apply', 'stmt_line_edit', 'stmt_pay'],
       '카톡봇 approvals.AUTO_TOOLS 와 같다');
     assert.deepEqual(run("return ['delete_project','delete_schedule','send_receipt','send_settle_doc','batch_receive','set_received','export_ledger','customer_portal','calendar_sync'].every(t=>CLAUDE_REQ_DENY.has(t));"), true);
     assert.equal(run("window.__aiAuto=true;const r=aiWriteNeedsConfirm('stmt_apply');window.__aiAuto=false;return r;"), true, 'AI 비서 확인 카드 그대로');
