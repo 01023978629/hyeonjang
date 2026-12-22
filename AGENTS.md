@@ -3,6 +3,23 @@
 > 이 저장소에서 작업하는 모든 AI 에이전트(Codex·Claude)가 시작 전에 읽는 문서.
 > 2026-09-07 기준. 낡은 내용을 발견하면 **이 문서부터 고쳐라.**
 
+## 2026-12-23 v650 `hyeonjang-v650-stmtpay` — 🤖 요청함 '내역서 수금'(stmt_pay) · 카톡봇 '수금완료'
+
+대표 12/23 "수금완료 누수나라 12/10 입금 12/22" → 카톡봇 v1.9.68 결재에서 '승인 N' → 현장웹이 요청함을 읽으면 📑 작업내역서 장부 [💰 입금]처럼 한 장의 입금을 기록한다.
+현장별 수금 도구로는 장부에 그 내역서로 받은 돈이 안 잡힌다. 폴더·엑셀 원본 없이 폰에서도 된다.
+- `hjStmtPayToolPlan` 한 곳에서 미리보기·카톡 승인 고르기·보류 까닭·쓰기 직전에 확인. `hjStmtLedger` 의 src 가 글자 그대로 같은 한 장만 찾는다.
+  입금일 d 는 실제 날짜(YYYY-MM-DD · 오늘까지). amt 를 빼면 남은 돈 전액, 주면 0보다 크고 장부 잔액 이하인 금액만. 현장 미지정 입금이 있으면 현장별 잔액 합이 장부 잔액보다 클 수 있다.
+  결제 방법 method 는 현금·계좌이체·카드·기타. label 은 표시용(120자까지), 미리보기·결과에는 장부 이름(`hjBankStmtLabel`)을 쓴다.
+- 이미 다 받았으면(same) 다시 적지 않고 처리로만. 그 밖에는 요청 때 본 남은 돈 left 가 있으면 원 단위로 견준다. 다르면(changed) 두 금액을 알려 주고 보류한다.
+  `hjStmtPayCheck`·`hjStmtPayPlan` 으로 미래 날짜·지워진 현장까지 확인하고 ok 일 때만 `hjStmtPayTool` → `hjStmtPayApply`(남은 돈 비율로 나눠 현장마다 `hjPayRecordAdd` · payLog.stmt 와 같은 묶음 stmtPay · markDirty).
+  카톡 승인은 ok·same 만 고른다. 못 찾음(miss)은 reload, 잔액 변경·잘못된 값은 none 으로 `aiOps.claudeHeld` 에 까닭을 남긴다. 같은 묶음의 앞 입금으로 잔액이 달라져도 hold. 같은 id 의 일부 입금도 한 번만.
+- AI 비서는 늘 확인(`AI_WRITE`·`AI_ALWAYS_CONFIRM`). 도구 175종. OpenAI 호환 변환(`aiToolsToOpenAI`) 때 required·enum 이 숫자 키 객체가 되던 것도 배열로 유지한다.
+  카톡 승인 7일·링크·직원·체험 제한과 안전판 그대로. 새 저장 키·고객 발송 없음.
+- 검사 `node tests/stmtpay-v650.unit.js` 13/13(가짜 장부·VM · 입금 이력·승인 묶음·보류 저장까지). 변이 `HJ_V650_MUTATION` 5개 모두 검출(amt-default-off ① · left-check-off ③ · paid-skip-off ④ · future-off ⑥ · auto-off ⑨).
+  `tests/kakaostatus-v633.unit.js` 의 자동 도구 목록과 fail-not-recorded 변이 기준 글을 맞췄다(변이 ①에서 실패). 관련 기존 단위 검사 15개 파일과 정적 검사 7개 통과.
+  이 샌드박스에서 `node tests/run-all.js` 는 자식 프로세스, stmtpay-v527·stmtdone-v590 e2e 는 Chromium 을 띄울 때 `spawn EPERM` 으로 시작하지 못했다. 실제 카톡봇·폰 연동은 미확인.
+- 한계 — left 를 안 보내면 요청 뒤 잔액이 바뀌었는지 모른다. 기존 수금 이력 5천 건 상한도 그대로라 예전 입금이 밀려나면 장부 잔액이 늘 수 있다. 답의 남은돈은 저장 뒤 장부를 다시 읽는다(⑬).
+
 ## 2026-12-22 v649 `hyeonjang-v649-dotfolder` — 📂 새 PC: 숨김(.) 폴더를 현장 자료로 읽지 않게 · 빈 자료·적은 자료가 폴더 저장본을 덮지 않게
 
 대표 12/22 "현장웹 이동 했는데 서버와 사진이 수가 안맞아" → 진단 뒤 "수정 시작". 새 PC 에서 세 가지가 겹쳤다.
