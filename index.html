@@ -4329,7 +4329,7 @@ function openBrowserGuide(){
    화면에 '2026-07-30' 을 띄우고 있었다. 번호가 틀리면 "지금 몇 번이세요?"
    로 시작하는 원격 확인이 통째로 무너진다(틀린 답을 믿고 엉뚱한 데를 판다).
    tests/version-sync.check.js 가 두 값을 대조해 어긋나면 실패시킨다. */
-const APP_BUILD='hyeonjang-v651-keepdata';
+const APP_BUILD='hyeonjang-v652-shotday';
 const APP_VER_SHORT=APP_BUILD.replace(/^hyeonjang-/,'');
 
 /* 폰이 지금 무엇을 들고 있는지 세 군데를 따로 본다 — 셋이 갈릴 수 있고,
@@ -40901,7 +40901,7 @@ function hjUnbilledPlan(opts){
   const pj=new Map();(state.projects||[]).forEach(p=>{if(p&&p.name&&!p.archived)pj.set(p.name,p);});
   const ev=new Map();
   const at=(name,day)=>{if(!pj.has(name)||!ISO.test(day)||day<since||day>today)return null;let m=ev.get(name);if(!m){m=new Map();ev.set(name,m);}let d=m.get(day);if(!d){d={photos:0,labels:new Map(),titles:[],ids:[]};m.set(day,d);}return d;};
-  (state.files||[]).forEach(f=>{if(!f||f.kind!=='photo'||!f.project)return;const d=at(f.project,hjKDayFast(f));if(!d)return;d.photos++;const lb=hjWorkLabelClean(f._worklabel);if(lb)d.labels.set(lb,(d.labels.get(lb)||0)+1);
+  (state.files||[]).forEach(f=>{if(!f||f.kind!=='photo'||!f.project)return;const d=at(f.project,hjShotDay(f));if(!d)return;d.photos++;const lb=hjWorkLabelClean(f._worklabel);if(lb)d.labels.set(lb,(d.labels.get(lb)||0)+1);
     if(d.ids.length<HJ_UNBILLED_DAY_IDS&&f.id&&hjThumbUsable(f))d.ids.push(f.id);});   // v584 미리보기용 — 날짜마다 4장까지
   hjPzArchivedEach('',(name,day,c,lm)=>{const d=at(name,day);if(!d)return;d.photos+=c;if(lm)Object.keys(lm).forEach(k=>{const lb=hjWorkLabelClean(k);if(lb)d.labels.set(lb,(d.labels.get(lb)||0)+Math.max(0,Math.round(Number(lm[k])||0)));});});   // v611 ZIP 으로 보관한 사진(미리보기 없음)
   (state.schedule||[]).forEach(s=>{if(!s||!s.project||!hjPrepOtherOk(s)||s.sourceUid)return;const d=at(s.project,String(s.date||''));if(!d)return;const t=String(s.title||'').replace(/\s*\(\d+일차 시작\)\s*$/,'').replace(/\s+/g,' ').trim();if(t&&!d.titles.includes(t))d.titles.push(t);});
@@ -41045,7 +41045,7 @@ function hjUnbilledHTML(){
    · 🩺 자료 건강 줄에 '🧾 내역서에 없는 작업 n'(내역서 탭이 켜져 있고 1건 이상일 때만) → 내역서 탭의 그 칸으로. */
 function hjStmtPhotoIndex(only){
   const idx=new Map();
-  (state.files||[]).forEach(f=>{if(!f||f.kind!=='photo'||!f.project||(only&&f.project!==only))return;const day=hjKDayFast(f);if(!day)return;let m=idx.get(f.project);if(!m){m=new Map();idx.set(f.project,m);}m.set(day,(m.get(day)||0)+1);});
+  (state.files||[]).forEach(f=>{if(!f||f.kind!=='photo'||!f.project||(only&&f.project!==only))return;const day=hjShotDay(f);if(!day)return;let m=idx.get(f.project);if(!m){m=new Map();idx.set(f.project,m);}m.set(day,(m.get(day)||0)+1);});
   hjPzArchivedEach(only,(name,day,c)=>{let m=idx.get(name);if(!m){m=new Map();idx.set(name,m);}m.set(day,(m.get(day)||0)+c);});   // v611 ZIP 으로 보관해 앱에서 빠진 사진도 증빙 장수로 센다(v612 는 앱에 남고, 되살리면 여기서 빠진다)
   return idx;
 }
@@ -41180,6 +41180,10 @@ function hjDocSumCard(p){
 // 건강 줄은 모든 화면 그리기마다 불린다 — 사진 수천 장을 매번 훑지 않게 30초 동안(자료 수·날짜가 같으면) 기억한다. 넘기기·다시 보기는 바로 비운다.
 let __hjUnbilledMemo=null,__hjKDayFmt=null;
 function hjKDayFast(f){const d=new Date(f&&f.when);if(!f||!f.when||isNaN(d.getTime()))return '';if(!__hjKDayFmt)__hjKDayFmt=new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Seoul',year:'numeric',month:'2-digit',day:'2-digit'});return __hjKDayFmt.format(d);}   // hjPhotoKoreanDay 와 같은 값(포맷터 재사용)
+/* v652 사진 찍은 날(내역서와 견줄 때). 촬영 정보가 없는 사진의 when 은 파일 시각이라, 나중에 복사해 넣으면 복사한 날이 된다 —
+   이미 청구한 일이 '내역서에 아직 없는 작업'으로 다시 나오고 날짜도 틀렸다. 파일 이름에 적힌 날(20261022_172158 · KakaoTalk_20261029_…)이 더 이르면 그날로 본다. when 은 안 바꾼다. */
+const HJ_SHOT_NAME_RE=/(?:^|\D)(20\d\d)[-_.]?(\d\d)[-_.]?(\d\d)(?!\d)/;
+function hjShotDay(f){const day=hjKDayFast(f),m=String(f&&f.name||'').match(HJ_SHOT_NAME_RE),named=m?m[1]+'-'+m[2]+'-'+m[3]:'';return isRealIsoDate(named)&&(!day||named<day)?named:day;}
 function hjUnbilledCount(){
   try{if(!hjStmtTabOn())return 0;
     const sig=[(state.files||[]).length,(state.quotes||[]).length,(state.schedule||[]).length,localDate()].join('|'),now=Date.now();
