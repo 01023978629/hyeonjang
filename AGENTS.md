@@ -9,8 +9,8 @@
 - `#open=<encodeURIComponent(현장 이름)>` 으로 열면 그 현장 화면(`state.activeProject`, 탭 `project`)으로 간다. **보기만 한다** — 자료·저장·서버에 쓰지 않는다.
 - 이름은 # 뒤에만 있어 서버로 가지 않고, 읽자마자 `history.replaceState` 로 주소에서 지운다. 이름이 똑같을 때만 연다(비슷한 이름으로 대신 가지 않는다).
 - `hjOpenLinkBoot`: 기기 자료 복원(`__hjRestoreDone`) 뒤에 찾고, 없으면 서버 자료 확인(`__hjRelayFreshDone`, 최대 12초) 뒤 한 번 더. 쓰던 창이 있거나 그 사이 다른 화면을 눌렀으면 옮기지 않는다.
-- `HJ_BOOT_LINK_RE` 에 `open` 을 더해, 이 주소로 들어온 첫 화면에는 하루 창도 첫 안내도 띄우지 않는다.
-- 검사 `tests/openlink-v653.unit.js` 5/5(변이 early·force·keep 검출) · `tests/openlink-v653.e2e.js` 3건.
+- `HJ_BOOT_LINK_RE` 에 `open` 을 더해, 이 주소로 들어온 첫 화면에는 하루 창도 첫 안내도 띄우지 않는다. 설치 앱의 한눈 보기도 건너뛴다(그 현장을 덮는다).
+- 검사 `tests/openlink-v653.unit.js` 5/5(변이 early·force·keep 검출) · `tests/openlink-v653.e2e.js` 4건.
 
 ## 2026-12-26 v652 `hyeonjang-v652-shotday` — 📷 복사해 넣은 사진은 파일 이름의 날로 (내역서에 아직 없는 작업)
 

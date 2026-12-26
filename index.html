@@ -59463,7 +59463,7 @@ async function hjBootAutoAfterRestore(entry){
   return {k:now.k,shown:true};
 }
 try{window.__hjBootEntry={lead:__hjLead,bath:__hjBathArrival,share:!!__hjShareEntry.view,link:__hjBootLinkEntry,view:!!__hjBootView};}catch(e){window.__hjBootEntry={};}
-try{const be=window.__hjBootEntry;hjBootExtras({noGlance:!(be.lead||be.bath||be.share||be.link||be.view)&&hjDailyAutoOwed()});}catch(e){}
+try{const be=window.__hjBootEntry;hjBootExtras({noGlance:/[#&]open=/.test(location.hash)||(!(be.lead||be.bath||be.share||be.link||be.view)&&hjDailyAutoOwed())});   /* v653 #open= 은 그 현장을 보러 온 것 — 한눈 보기가 덮지 않게 */}catch(e){}
 try{window.__hjBootAutoDone=hjBootAutoAfterRestore(window.__hjBootEntry);
   window.__hjBootAutoDone.then(()=>{try{HJ_BOOT_TOUCH_EVENTS.forEach(t=>document.removeEventListener(t,hjBootTouchMark,true));}catch(e){}},()=>{});}catch(e){}
 /* 리드 인입은 로컬 복원(__hjRestoreDone) 완료 후 실행 — 늦은 applyData가 등록분을 덮어쓰거나 중복검사가 빈 notes를 보는 경합 방지 */
