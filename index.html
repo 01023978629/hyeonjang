@@ -59484,7 +59484,7 @@ async function hjOpenLinkBoot(){
   try{history.replaceState(null,'',location.pathname);}catch(e){}
   if(!name){toast('어느 현장인지 읽을 수 없어요');return 'bad';}
   try{await Promise.resolve(window.__hjRestoreDone);}catch(e){}
-  if(relayEditingNow()){toast('쓰던 창을 닫고 다시 눌러 주세요');return 'busy';}
+  if(relayEditingNow()){toast('쓰던 것을 마치고 다시 눌러 주세요');return 'busy';}
   if(hjOpenLinkGo(name))return 'open';
   const fresh=Promise.resolve(window.__hjRelayFreshDone||window.__hjRelayBootDone).catch(()=>null);   // 서버 자료 확인 — 답이 없으면 12초까지만
   await Promise.race([fresh,new Promise(r=>setTimeout(r,HJ_DAILY_AUTO_RELAY_WAIT))]);

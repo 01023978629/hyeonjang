@@ -13,7 +13,7 @@ const vm = require('node:vm');
 let html = fs.readFileSync(path.join(__dirname, '..', 'index.html'), 'utf8').replace(/\r\n/g, '\n');
 const MUT = {
   early: ["  try{await Promise.resolve(window.__hjRestoreDone);}catch(e){}\n  if(relayEditingNow()){toast('쓰던", "  if(relayEditingNow()){toast('쓰던"],
-  force: ["  if(relayEditingNow()){toast('쓰던 창을 닫고 다시 눌러 주세요');return 'busy';}\n", ''],
+  force: ["  if(relayEditingNow()){toast('쓰던 것을 마치고 다시 눌러 주세요');return 'busy';}\n", ''],
   keep: ["let name='';try{name=decodeURIComponent(m[1]).trim();}catch(e){}\n  try{history.replaceState(null,'',location.pathname);}catch(e){}", "let name='';try{name=decodeURIComponent(m[1]).trim();}catch(e){}"]
 };
 if (process.env.HJ_V653_MUTATION) {

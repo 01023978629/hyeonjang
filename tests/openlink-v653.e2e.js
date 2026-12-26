@@ -2,7 +2,8 @@
    ① 이 기기에 있는 현장 — 하루 창(🌅) 없이 그 현장 화면 · 주소에서 이름이 지워짐 · 저장본은 그대로 · 다음에 평범하게 열면 🌅 가 예전처럼 뜬다 (OPEN)
    ② 다른 기기에서 만든 현장 — 서버 자료를 받은 뒤 그 현장 화면 · 서버에 쓰지 않는다 (LATE)
    ③ 설치 앱(홈 화면)으로 열려도 한눈 보기가 그 현장을 덮지 않는다 (GLANCE)
-   ④ 이미 열린 탭에서 주소만 바뀌어도 열린다 · 쓰던 창이 있으면 옮기지 않는다 (HASH) */
+   ④ 이미 열린 탭에서 주소만 바뀌어도 열린다 · 견적을 쓰는 중이면 옮기지 않는다 (HASH)
+   열린 탭에서 주소가 바뀌면 떠 있던 창은 '뒤로'를 누른 것처럼 닫힌다(popstate, 예전부터). Jin 은 늘 새 탭으로 연다. */
 'use strict';
 const assert = require('node:assert/strict');
 let chromium;
@@ -13,7 +14,7 @@ const link = name => '#open=' + encodeURIComponent(name);
 let passed = 0;
 async function test(name, fn) { await fn(); passed++; console.log('PASS openlink-v653 ' + name); }
 const look = page => page.evaluate(async () => ({ done: await window.__hjOpenLinkDone, active: state.activeProject, tab: state.tab, hash: location.hash,
-  view: (document.getElementById('view') || {}).textContent || '', modal: !!document.querySelector('#modalRoot .modal') }));
+  view: (document.getElementById('view') || {}).textContent || '' }));
 
 (async () => {
   const browser = await chromium.launch({ executablePath: process.platform !== 'win32' ? '/opt/pw-browsers/chromium' : undefined });
@@ -45,15 +46,15 @@ const look = page => page.evaluate(async () => ({ done: await window.__hjOpenLin
       assert.deepEqual([s.done, s.active, a.glance, a.log], ['open', '나래아파트', false, []], JSON.stringify([s.done, s.active, a.glance, a.log]));
       await a.page.close(); await ctx.close();
     });
-    await test('④ 열린 탭에서 주소만 바뀌어도 · 쓰던 창이 있으면 그대로 (HASH)', async () => {
+    await test('④ 열린 탭에서 주소만 바뀌어도 · 견적을 쓰는 중이면 그대로 (HASH)', async () => {
       const ctx = await newContext(true); await seed(ctx, THU);
       const a = await cold(ctx, THU, link('나래아파트'));
       const go = async name => { await a.page.evaluate(h => { window.__hjOpenLinkDone = null; location.hash = h; }, link(name)); await a.page.waitForFunction(() => !!window.__hjOpenLinkDone); return look(a.page); };
       let s = await go('가온아파트');
       assert.deepEqual([s.done, s.active, s.hash], ['open', '가온아파트', ''], JSON.stringify([s.done, s.active, s.hash]));
-      await a.page.evaluate(() => openModal('📝 사용자 창', '<p>쓰던 창</p>'));
+      await a.page.evaluate(() => { state.editingQuote = { id: 'v653' }; });
       s = await go('나래아파트');
-      assert.deepEqual([s.done, s.active, s.modal], ['busy', '가온아파트', true], JSON.stringify([s.done, s.active, s.modal]));
+      assert.deepEqual([s.done, s.active, s.tab], ['busy', '가온아파트', 'project'], JSON.stringify([s.done, s.active, s.tab]));
       await a.page.close(); await ctx.close();
     });
     assert.deepEqual(errors, []); assert.equal(network.writes, 0);

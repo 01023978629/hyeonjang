@@ -8,7 +8,7 @@
 대표 12/27 "너가 1시간동안 개발해줘". Jin '공사 진행'에서 챙길 곳을 보고도 현장웹에서 그 현장을 다시 찾아야 했다.
 - `#open=<encodeURIComponent(현장 이름)>` 으로 열면 그 현장 화면(`state.activeProject`, 탭 `project`)으로 간다. **보기만 한다** — 자료·저장·서버에 쓰지 않는다.
 - 이름은 # 뒤에만 있어 서버로 가지 않고, 읽자마자 `history.replaceState` 로 주소에서 지운다. 이름이 똑같을 때만 연다(비슷한 이름으로 대신 가지 않는다).
-- `hjOpenLinkBoot`: 기기 자료 복원(`__hjRestoreDone`) 뒤에 찾고, 없으면 서버 자료 확인(`__hjRelayFreshDone`, 최대 12초) 뒤 한 번 더. 쓰던 창이 있거나 그 사이 다른 화면을 눌렀으면 옮기지 않는다.
+- `hjOpenLinkBoot`: 기기 자료 복원(`__hjRestoreDone`) 뒤에 찾고, 없으면 서버 자료 확인(`__hjRelayFreshDone`, 최대 12초) 뒤 한 번 더. 쓰는 중(입력칸·견적 편집)이거나 그 사이 다른 화면을 눌렀으면 옮기지 않는다. 이미 열린 탭에서 주소만 바뀌면 떠 있던 창은 '뒤로'처럼 닫힌다(예전부터) — Jin 은 늘 새 탭으로 연다.
 - `HJ_BOOT_LINK_RE` 에 `open` 을 더해, 이 주소로 들어온 첫 화면에는 하루 창도 첫 안내도 띄우지 않는다. 설치 앱의 한눈 보기도 건너뛴다(그 현장을 덮는다).
 - 검사 `tests/openlink-v653.unit.js` 5/5(변이 early·force·keep 검출) · `tests/openlink-v653.e2e.js` 4건.
 
