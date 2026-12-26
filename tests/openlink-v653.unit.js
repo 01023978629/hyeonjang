@@ -52,6 +52,7 @@ const HASH = name => '#open=' + encodeURIComponent(name);
     assert.equal(t.box.state.activeProject, name); assert.equal(t.box.state.tab, 'project');
     assert.equal(vm.runInContext('seen()', t.box), null); assert.equal(t.box.drawn, 1);
     assert.equal(JSON.stringify(t.box.state.projects), before); assert.deepEqual(t.said, []);
+    const gap = boot(HASH('나래 상가'), ['나래 상가 ']); gap.restored.open(); assert.equal(await gap.done, 'open'); assert.equal(gap.box.state.activeProject, '나래 상가 ');
   });
   await test('② 복원 뒤에 찾고, 없으면 서버 자료 뒤에 한 번 더 (LATE)', async () => {
     const t = boot(HASH('늦은 현장'), ['늦은 현장']);

@@ -59474,7 +59474,7 @@ window.addEventListener('hashchange',function(){try{if(/[#&]lead=/.test(location
    기기 자료 복원 뒤에 찾고, 없으면 서버 자료 확인(다른 기기에서 만든 현장)까지 기다려 한 번 더 찾는다. 쓰는 중이거나 이미 다른 화면을 누르기 시작했으면 옮기지 않는다. */
 const HJ_OPEN_LINK_RE=/[#&]open=([^&]*)/;
 function hjOpenLinkGo(name){
-  const p=(state.projects||[]).find(x=>x&&x.name===name);if(!p)return false;
+  const p=(state.projects||[]).find(x=>x&&String(x.name||'').trim()===name);if(!p)return false;   // 이름 앞뒤 빈칸만 봐준다
   state.activeProject=p.name;state.tab='project';__projView=null;render();try{syncMobileNav();}catch(e){}
   return true;
 }
